@@ -1,4 +1,4 @@
-"""OKF v0.2 conformance validation (SPEC §11; REQ-BM-04, REQ-API-01..04).
+"""OKF v0.3 conformance validation (SPEC §11; REQ-BM-04, REQ-API-01..04).
 
 Walks a bundle, classifies every ``.md`` into errors / warnings / info, and
 returns a :class:`Report`. The validator is the *only* judge — the parser is
@@ -18,7 +18,7 @@ Severity policy:
   frontmatter (a forward-compat sub-bundle marker — NOT an error), missing
   or mismatched ``okf_version``, empty bundles.
 
-v0.2 adds five known frontmatter keys, all optional and none validated
+v0.3 recognizes the v0.2 known frontmatter keys, all optional and none validated
 beyond presence — per the spec's own permissive-conformance rule, consumers
 MUST NOT reject a concept for a missing optional family (provenance, trust,
 lifecycle, computation), so this validator does not shape-check
@@ -28,7 +28,7 @@ lifecycle, computation), so this validator does not shape-check
 SPEC §5.1), ``generated``/``verified`` (trust fields — SPEC §5.2; trust-tier
 derivation from ``verified`` — SPEC §5.3).
 The v0.1 ``timestamp`` field remains recognized for backward compatibility
-even though v0.2 introduces ``generated.at`` for the same purpose.
+even though v0.2 introduced ``generated.at`` for the same purpose.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ _KNOWN_FRONTMATTER_KEYS = frozenset(
         "tags",
         "timestamp",
         "okf_version",
-        # OKF v0.2 additions (SPEC §5):
+        # OKF v0.2+ additions (SPEC §5), current under v0.3:
         "status",
         "stale_after",
         "sources",
@@ -64,7 +64,7 @@ _MAX_EXTENSION_KEY_EXAMPLES = 3
 # Warn only on the human-facing recommended fields; resource/tags/timestamp are
 # intentionally optional (often legitimately absent) and stay silent.
 _RECOMMENDED_WARN_FIELDS = ("title", "description")
-_SUPPORTED_OKF_VERSION = "0.2"
+_SUPPORTED_OKF_VERSION = "0.3"
 
 
 @dataclass
@@ -105,7 +105,7 @@ class Report:
 
 
 def validate_bundle(root: Path, profile: str | None = None) -> Report:
-    """Validate every ``.md`` under ``root`` against OKF v0.2 conformance."""
+    """Validate every ``.md`` under ``root`` against OKF v0.3 conformance."""
     if profile not in {None, "hive"}:
         raise ValueError("unknown publication profile")
     root = Path(root).resolve()
@@ -194,13 +194,28 @@ def validate_bundle(root: Path, profile: str | None = None) -> Report:
     return report
 
 
-_HIVE_PROFILE_SCHEMA_VERSION = "1"
+_HIVE_PROFILE_SCHEMA_VERSION = "3"
 _HIVE_PROFILE_SCHEMA = json.loads(
     (
         Path(__file__).with_name("schemas")
-        / "hive-publication-profile.v1.schema.json"
+        / "hive-publication-profile.v3.schema.json"
     ).read_text(encoding="utf-8")
 )
+
+
+# Bare spellings retired by the v0.3 Hive dialect. The profile schema lists them
+# in its top-level propertyNames constraint; deriving the set from that list keeps
+# the policy and the schema identical. Schema-level extras are otherwise permissive.
+_RETIRED_BARE_HIVE_KEYS = frozenset(
+    _HIVE_PROFILE_SCHEMA.get("propertyNames", {}).get("not", {}).get("enum", [])
+)
+
+
+def _retired_bare_key_messages(frontmatter: dict[str, Any]) -> list[str]:
+    return [
+        f"$.{key}: retired bare Hive key; use x-hive-{key.replace('_', '-')}"
+        for key in sorted(_RETIRED_BARE_HIVE_KEYS.intersection(frontmatter))
+    ]
 
 
 def _publication_error(report: Report, concept: Any, code: str, message: str) -> None:
@@ -219,6 +234,8 @@ def _check_hive_publication(report: Report, concept: Any) -> None:
             "hive-profile-schema",
             message,
         )
+    for message in _retired_bare_key_messages(fm):
+        _publication_error(report, concept, "hive-retired-bare-key", message)
     if "relations" in fm:
         _publication_error(
             report,
@@ -231,18 +248,19 @@ def _check_hive_publication(report: Report, concept: Any) -> None:
 def hive_authoring_errors(frontmatter: dict[str, Any]) -> list[str]:
     """Hive-profile problems an author can fix before a draft is written.
 
-    This is the concept-level profile minus ``origin``: a native concept's
+    This is the concept-level profile minus ``x-hive-origin``: a native concept's
     origin pins the commit that introduces it, so only the acceptance step
-    can assign it. A caller-supplied ``origin`` is refused for the same
+    can assign it. A caller-supplied ``x-hive-origin`` is refused for the same
     reason (nothing could verify it).
     """
     errors = [
         message
         for message in _schema_errors(frontmatter, _HIVE_PROFILE_SCHEMA)
-        if message != f"$: {_MISSING_PROPERTY.format(key='origin')}"
+        if message != f"$: {_MISSING_PROPERTY.format(key='x-hive-origin')}"
     ]
-    if "origin" in frontmatter:
-        errors.append("$.origin: assigned at acceptance, do not supply it")
+    if "x-hive-origin" in frontmatter:
+        errors.append("$.x-hive-origin: assigned at acceptance, do not supply it")
+    errors.extend(_retired_bare_key_messages(frontmatter))
     return errors
 
 

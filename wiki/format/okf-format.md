@@ -1,14 +1,14 @@
 ---
 type: Reference
-title: OKF Format (v0.2)
-description: OKF v0.2 in one page — a directory of Markdown concepts (YAML frontmatter
+title: OKF Format (v0.3)
+description: OKF v0.3 in one page — a directory of Markdown concepts (YAML frontmatter
   + body) where the file path is the id and Markdown links form a knowledge graph.
 ---
 # Overview
 
-The Open Knowledge Format (OKF) v0.2 represents knowledge as a **directory of Markdown files** — no database, no SDK, no runtime. Each `.md` file is one *concept* (a wiki page); the file's path relative to the bundle root is its unique *concept id*; and ordinary Markdown links between files form a knowledge graph layered over the filesystem tree.
+The Open Knowledge Format (OKF) v0.3 represents knowledge as a **directory of Markdown files** — no database, no SDK, no runtime. Each `.md` file is one *concept* (a wiki page); the file's path relative to the bundle root is its unique *concept id*; and ordinary Markdown links between files form a knowledge graph layered over the filesystem tree.
 
-An OKF **bundle** is any directory containing one or more concept files. It is distributed as a git repository (recommended), tarball, or plain subdirectory. The bundle root declares its format version with `okf_version: "0.2"` in the root `index.md` frontmatter — the only frontmatter a root `index.md` may carry.
+An OKF **bundle** is any directory containing one or more concept files. It is distributed as a git repository (recommended), tarball, or plain subdirectory. The bundle root declares its format version with `okf_version: "0.3"` in the root `index.md` frontmatter — the only frontmatter a root `index.md` may carry.
 
 OKF is deliberately shallow in formal semantics and deliberately deep in operational simplicity: the bet is that the next generation of knowledge is consumed by LLMs, not SPARQL engines, so the meaning comes from the model reading the text, not from a query language baked into the format. `okf-kit` is the agent-native toolkit for this format — see [okf-kit overview](/architecture/overview.md).
 

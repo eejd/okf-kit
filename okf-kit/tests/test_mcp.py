@@ -400,7 +400,7 @@ def test_graph_links_reports_typed_cross_bundle_incoming_and_outgoing(tmp_path: 
     a.mkdir()
     b.mkdir()
     (a / "source.md").write_text(
-        "---\ntype: T\ntitle: Source\ndescription: d\ngoverns: okf://b/concepts/target.md\n---\n[target](okf://b/concepts/target.md)\n",
+        "---\ntype: T\ntitle: Source\ndescription: d\nx-hive-governs: okf://b/concepts/target.md\n---\n[target](okf://b/concepts/target.md)\n",
         encoding="utf-8",
     )
     (b / "target.md").write_text("---\ntype: T\ntitle: Target\ndescription: d\n---\nbody\n", encoding="utf-8")

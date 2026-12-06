@@ -93,7 +93,7 @@ def _canonical_upstream_ref(upstream_ref: str) -> tuple[str, str]:
 
 _CREATE_DESC = tool_descriptions.CREATE_DESC
 # Optional in the hive profile; omitting them is reported, never refused.
-_HIVE_RECOMMENDED_FIELDS = ("subject_id", "owner_repo", "authority")
+_HIVE_RECOMMENDED_FIELDS = ("x-hive-subject-id", "x-hive-owner-repo", "x-hive-authority")
 _GRAPH_DESC = tool_descriptions.GRAPH_DESC
 _INIT_DESC = tool_descriptions.INIT_DESC
 _LIST_BUNDLES_DESC = tool_descriptions.LIST_BUNDLES_DESC
@@ -641,14 +641,14 @@ def tool_create_concept(
     An explicit ``resource``/``timestamp`` arg overrides a same-named ``extra`` key.
 
     In draft write mode the concept additionally receives the OKF
-    v0.2 trust fields ``status: draft`` and ``generated: {by: process:okf-mcp}``
+    v0.3 trust fields ``status: draft`` and ``generated: {by: process:okf-mcp}``
     (caller-supplied status/generated values are overwritten and verified/trust
     fields are rejected), and the written
     file is committed and pushed; the git outcome is reported in the result's
     ``git`` key. A failed commit or push undoes the write and fails the call.
 
     With the ``hive`` publication profile a draft write must meet the profile's
-    required set (``governance`` for governed types; ``origin`` is assigned at
+    required set (``x-hive-governance`` for governed types; ``x-hive-origin`` is assigned at
     acceptance). Optional profile fields are validated when supplied, and the
     result's ``warnings`` names recommended ones that were omitted. Every
     problem is reported in one error and nothing is written.
@@ -708,7 +708,7 @@ def tool_create_concept(
         if omitted:
             result["warnings"] = [
                 "recommended hive profile fields omitted: " + ", ".join(omitted)
-                + " (subject_id: reuse the id of a concept this one supersedes)"
+                + " (x-hive-subject-id: reuse the id of a concept this one supersedes)"
             ]
         git_outcome = _git_commit_result(
             git,
@@ -738,7 +738,7 @@ def tool_create_concept(
 def tool_init_bundle(
     reg: BundleRegistry,
     bundle: BundleName,
-    okf_version: OkfVersion = "0.2",
+    okf_version: OkfVersion = "0.3",
     git: GitBackend | None = None,
     expected_branch: str | None = None,
 ) -> dict[str, Any]:
@@ -1086,7 +1086,7 @@ def make_server(
             publication_profile=publication_profile,
         )
 
-    def _init_bundle(bundle: BundleName, okf_version: OkfVersion = "0.2") -> dict[str, Any]:
+    def _init_bundle(bundle: BundleName, okf_version: OkfVersion = "0.3") -> dict[str, Any]:
         return tool_init_bundle(
             reg,
             bundle,

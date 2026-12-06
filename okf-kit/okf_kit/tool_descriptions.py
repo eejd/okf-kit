@@ -21,7 +21,7 @@ READ_DESC = (
 )
 
 VALIDATE_DESC = (
-    "Validate an OKF bundle against v0.2 conformance (SPEC §11). Returns "
+    "Validate an OKF bundle against v0.3 conformance (SPEC §11). Returns "
     "{conformant, publishable, profile, errors, publication_errors, warnings, info}. Generic OKF "
     "conformance stays permissive; an optional server publication profile adds publishability "
     "checks without changing conformance. Errors such as missing frontmatter, invalid "
@@ -52,11 +52,12 @@ CREATE_DESC = (
     "as [Users](/tables/users.md); do not create placeholders or generic filler. Returns the "
     "created cid and path; rejects thin bodies, invalid ids, path escapes, and existing files. "
     "When the server enforces the hive publication profile, governed types (ADR, Decision, Plan, "
-    "Architecture, Contract, Runbook, Epic) must pass governance in `extra`; subject_id, "
-    "owner_repo, authority, implementation, applicability and hive are optional but validated "
-    "when supplied, and the result's `warnings` names the recommended ones you omitted "
-    "(subject_id, owner_repo, authority; a successor "
-    "should reuse the subject_id of the concept it supersedes). origin is assigned when a human "
+    "Architecture, Contract, Runbook, Epic) must pass x-hive-governance in `extra`; "
+    "x-hive-subject-id, x-hive-owner-repo, x-hive-authority, x-hive-implementation, "
+    "x-hive-applicability and x-hive-hive are optional but validated when supplied, and the "
+    "result's `warnings` names the recommended ones you omitted (x-hive-subject-id, "
+    "x-hive-owner-repo, x-hive-authority; a successor should reuse the x-hive-subject-id of the "
+    "concept it supersedes). x-hive-origin is assigned when a human "
     "accepts the draft and must not be supplied. Every invalid field is reported in one error and "
     "nothing is written."
 )

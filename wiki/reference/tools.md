@@ -52,7 +52,7 @@ Traverse graph edges without loading concept bodies. Returns typed incoming, out
 
 ## validate
 
-Check OKF v0.2 conformance (SPEC §11). Returns
+Check OKF v0.3 conformance (SPEC §11). Returns
 `{conformant,publishable,profile,errors,publication_errors,warnings,info}`. Conformance errors
 block conformance; profile publication errors separately block publishability. Warnings/info are
 non-blocking.
@@ -61,7 +61,7 @@ non-blocking.
 - **MCP:** `validate(bundle) -> {conformant,publishable,profile,errors,publication_errors,warnings,info}`
 
 <!-- desc:start -->
-Validate an OKF bundle against v0.2 conformance (SPEC §11). Returns {conformant, publishable, profile, errors, publication_errors, warnings, info}. Generic OKF conformance stays permissive; an optional server publication profile adds publishability checks without changing conformance. Errors such as missing frontmatter, invalid frontmatter, or empty type block conformance. Warnings such as missing title/description, invalid cids, and broken links are non-blocking. Info includes extension keys, nested sub-bundle markers, okf_version state, and empty bundles. Use after authoring and before publishing or CI. Example: validate(bundle='analytics').
+Validate an OKF bundle against v0.3 conformance (SPEC §11). Returns {conformant, publishable, profile, errors, publication_errors, warnings, info}. Generic OKF conformance stays permissive; an optional server publication profile adds publishability checks without changing conformance. Errors such as missing frontmatter, invalid frontmatter, or empty type block conformance. Warnings such as missing title/description, invalid cids, and broken links are non-blocking. Info includes extension keys, nested sub-bundle markers, okf_version state, and empty bundles. Use after authoring and before publishing or CI. Example: validate(bundle='analytics').
 <!-- desc:end -->
 
 ## create_concept
@@ -72,14 +72,14 @@ Create a concept **via MCP**. Unlike the CLI's `okf new` (a thin stub), it enfor
 - Containment + atomic exclusive create are inherited from `core/templates.create_concept`.
 
 <!-- desc:start -->
-Create one substantive draft OKF concept on the configured preview branch. The server verifies its expected branch and fast-forwards to the hub before writing, verifies the branch again before commit/push, and fails the call (leaving nothing behind) if the concept cannot be committed and pushed. It controls status and generated provenance, and rejects caller-supplied verified/trust fields. Use after searching/reading nearby concepts so the new page is specific, linked, and non-duplicative. The body must be >=120 words and include at least one depth heading: # Overview, # Definition, # Schema, # Endpoints, # API, # Steps, # Examples, or # Citations. Write concrete Markdown with relevant headings, examples, caveats, and bundle-relative links such as [Users](/tables/users.md); do not create placeholders or generic filler. Returns the created cid and path; rejects thin bodies, invalid ids, path escapes, and existing files. When the server enforces the hive publication profile, governed types (ADR, Decision, Plan, Architecture, Contract, Runbook, Epic) must pass governance in `extra`; subject_id, owner_repo, authority, implementation, applicability and hive are optional but validated when supplied, and the result's `warnings` names the recommended ones you omitted (subject_id, owner_repo, authority; a successor should reuse the subject_id of the concept it supersedes). origin is assigned when a human accepts the draft and must not be supplied. Every invalid field is reported in one error and nothing is written.
+Create one substantive draft OKF concept on the configured preview branch. The server verifies its expected branch and fast-forwards to the hub before writing, verifies the branch again before commit/push, and fails the call (leaving nothing behind) if the concept cannot be committed and pushed. It controls status and generated provenance, and rejects caller-supplied verified/trust fields. Use after searching/reading nearby concepts so the new page is specific, linked, and non-duplicative. The body must be >=120 words and include at least one depth heading: # Overview, # Definition, # Schema, # Endpoints, # API, # Steps, # Examples, or # Citations. Write concrete Markdown with relevant headings, examples, caveats, and bundle-relative links such as [Users](/tables/users.md); do not create placeholders or generic filler. Returns the created cid and path; rejects thin bodies, invalid ids, path escapes, and existing files. When the server enforces the hive publication profile, governed types (ADR, Decision, Plan, Architecture, Contract, Runbook, Epic) must pass x-hive-governance in `extra`; x-hive-subject-id, x-hive-owner-repo, x-hive-authority, x-hive-implementation, x-hive-applicability and x-hive-hive are optional but validated when supplied, and the result's `warnings` names the recommended ones you omitted (x-hive-subject-id, x-hive-owner-repo, x-hive-authority; a successor should reuse the x-hive-subject-id of the concept it supersedes). x-hive-origin is assigned when a human accepts the draft and must not be supplied. Every invalid field is reported in one error and nothing is written.
 <!-- desc:end -->
 
 ## init_bundle
 
 Initialize (or re-initialize) a bundle root via MCP — writes `index.md` with `okf_version`. Idempotent.
 
-- **MCP:** `init_bundle(bundle, okf_version='0.2') -> {initialized, path, git?}`
+- **MCP:** `init_bundle(bundle, okf_version='0.3') -> {initialized, path, git?}`
 
 <!-- desc:start -->
 Initialize a registered OKF bundle root in the preview lane by writing root index.md with okf_version after verifying the expected write branch and fast-forwarding to the hub. Fails the call, restoring the previous index.md, if the write cannot be committed and pushed. Creates the directory if needed and rewrites index.md if it already exists, so use it before authoring a new bundle or when intentionally resetting the root index metadata. Example: init_bundle(bundle='wiki').

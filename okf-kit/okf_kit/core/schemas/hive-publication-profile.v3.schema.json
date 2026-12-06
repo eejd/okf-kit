@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hive.local/schemas/hive-publication-profile.schema.json",
+  "title": "Hive OKF publication metadata",
+  "type": "object",
+  "required": ["type", "title", "status", "x-hive-origin"],
+  "if": {
+    "properties": {"type": {"enum": ["ADR", "Decision", "Plan", "Architecture", "Contract", "Runbook", "Epic"]}},
+    "required": ["type"]
+  },
+  "then": {"required": ["x-hive-governance"]},
+  "properties": {
+    "type": {
+      "enum": ["ADR", "Decision", "Plan", "Research", "Architecture", "Contract", "Runbook", "Evidence", "Epic", "Hive", "Service", "MCP Server", "Reference"]
+    },
+    "title": {"type": "string", "minLength": 1},
+    "status": {"enum": ["draft", "stable", "deprecated"]},
+    "x-hive-governance": {"enum": ["proposed", "accepted", "rejected", "superseded", "not-applicable"]},
+    "x-hive-implementation": {"enum": ["planned", "in-progress", "blocked", "implemented", "retired", "not-applicable"]},
+    "x-hive-applicability": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"enum": ["v1", "v2/federation", "post-v1", "timeless", "historical"]}
+    },
+    "x-hive-hive": {"type": "string", "minLength": 1},
+    "x-hive-owner-repo": {"type": "string", "minLength": 1},
+    "x-hive-subject-id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._/-]*$"},
+    "x-hive-authority": {"enum": ["current", "superseded", "non-authoritative"]},
+    "x-hive-origin": {
+      "type": "object",
+      "required": ["repo", "path", "commit", "digest"],
+      "properties": {
+        "repo": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "x-hive-related": {"$ref": "#/$defs/relations"},
+    "x-hive-governs": {"$ref": "#/$defs/relations"},
+    "x-hive-implements": {"$ref": "#/$defs/relations"},
+    "x-hive-depends-on": {"$ref": "#/$defs/relations"},
+    "x-hive-evidence-for": {"$ref": "#/$defs/relations"},
+    "x-hive-supersedes": {"$ref": "#/$defs/relations"},
+    "generated": {"type": ["boolean", "object"]},
+    "verified": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["by", "at", "x-hive-digest"],
+        "additionalProperties": false,
+        "properties": {
+          "by": {"type": "string", "pattern": "^(human|agent|process):[^\\s]+$"},
+          "at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}"},
+          "x-hive-digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["resource"],
+        "properties": {
+          "resource": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "relations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {"not": {"enum": ["governance", "implementation", "applicability", "hive", "owner_repo", "subject_id", "authority", "origin", "source_payload", "related", "governs", "implements", "depends-on", "evidence-for", "supersedes", "status_note", "source_repo", "source_path", "provenance", "port_class", "plane", "room", "port", "tier", "transport", "host", "exposed", "accepted_decisions", "accepted_design_directions", "authority_note", "decision_date", "delivery_epic", "discussion_date", "evidence_checked", "follow_up_epics", "harness_version", "issue", "adr", "parent_epic", "ratified", "reconciled_at", "related_issues", "research_issue", "revision", "source", "source_commit", "source_memory_hashes", "supplements", "timestamp", "valid_from", "valid_until"]}}
+}

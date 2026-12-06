@@ -1,0 +1,117 @@
+{
+  "schema_version": "hive-publication-conformance/v3",
+  "base": {
+    "type": "ADR",
+    "title": "Canonical decision",
+    "status": "stable",
+    "x-hive-governance": "accepted",
+    "x-hive-implementation": "implemented",
+    "x-hive-applicability": [
+      "v1"
+    ],
+    "x-hive-hive": "hive-ecosystem",
+    "x-hive-owner-repo": "hive-ecosystem",
+    "x-hive-subject-id": "adr/canonical-decision",
+    "x-hive-authority": "current",
+    "x-hive-origin": {
+      "repo": "hive-ecosystem",
+      "path": "docs/ADR/canonical.md",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "x-hive-related": [
+      "reference"
+    ],
+    "x-hive-governs": [
+      "contract"
+    ],
+    "x-hive-implements": [
+      "implementation"
+    ],
+    "x-hive-depends-on": [
+      "dependency"
+    ],
+    "x-hive-evidence-for": [
+      "evidence"
+    ],
+    "x-hive-supersedes": [
+      "prior"
+    ]
+  },
+  "cases": [
+    {
+      "name": "valid",
+      "valid": true
+    },
+    {
+      "name": "valid-nested-foreign-extension-preserved",
+      "valid": true,
+      "set": {
+        "x-vendor-tool": {
+          "nested": {
+            "keep": true
+          }
+        }
+      }
+    },
+    {
+      "name": "missing-title",
+      "valid": false,
+      "remove": "title"
+    },
+    {
+      "name": "missing-status",
+      "valid": false,
+      "remove": "status"
+    },
+    {
+      "name": "missing-x-hive-governance",
+      "valid": false,
+      "remove": "x-hive-governance"
+    },
+    {
+      "name": "omitted-x-hive-implementation",
+      "valid": true,
+      "remove": "x-hive-implementation"
+    },
+    {
+      "name": "bare-governance-key-rejected",
+      "valid": false,
+      "remove": "x-hive-governance",
+      "set": {
+        "governance": "accepted"
+      }
+    },
+    {
+      "name": "bare-subject-id-key-rejected",
+      "valid": false,
+      "remove": "x-hive-subject-id",
+      "set": {
+        "subject_id": "adr/canonical-decision"
+      }
+    },
+    {
+      "name": "bare-relation-key-rejected",
+      "valid": false,
+      "remove": "x-hive-depends-on",
+      "set": {
+        "depends-on": [
+          "dependency"
+        ]
+      }
+    },
+    {
+      "name": "bare-origin-key-rejected",
+      "valid": false,
+      "remove": "x-hive-origin",
+      "set": {
+        "origin": {
+          "repo": "hive-ecosystem",
+          "path": "docs/ADR/canonical.md",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    }
+  ]
+}
