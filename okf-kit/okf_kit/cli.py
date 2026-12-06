@@ -40,13 +40,13 @@ def main(argv: list[str] | None = None) -> int:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="okf", description="Open Knowledge Format (OKF v0.2) CLI."
+        prog="okf", description="Open Knowledge Format (OKF v0.3) CLI."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Scaffold a new OKF bundle.")
     p_init.add_argument("dir", help="Directory to create the bundle in.")
-    p_init.add_argument("--okf-version", default="0.2")
+    p_init.add_argument("--okf-version", default="0.3")
     p_init.add_argument(
         "--name", help="Bundle display name (root index heading; defaults to the directory name)."
     )
@@ -65,7 +65,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("--tag", action="append", default=[])
 
     p_val = sub.add_parser(
-        "validate", help="Validate OKF v0.2 conformance (SPEC §11).",
+        "validate", help="Validate OKF v0.3 conformance (SPEC §11).",
         description=VALIDATE_DESC,
     )
     p_val.add_argument("bundle")

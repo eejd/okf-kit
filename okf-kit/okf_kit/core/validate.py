@@ -1,4 +1,4 @@
-"""OKF v0.2 conformance validation (SPEC §11; REQ-BM-04, REQ-API-01..04).
+"""OKF v0.3 conformance validation (SPEC §11; REQ-BM-04, REQ-API-01..04).
 
 Walks a bundle, classifies every ``.md`` into errors / warnings / info, and
 returns a :class:`Report`. The validator is the *only* judge — the parser is
@@ -64,7 +64,7 @@ _MAX_EXTENSION_KEY_EXAMPLES = 3
 # Warn only on the human-facing recommended fields; resource/tags/timestamp are
 # intentionally optional (often legitimately absent) and stay silent.
 _RECOMMENDED_WARN_FIELDS = ("title", "description")
-_SUPPORTED_OKF_VERSION = "0.2"
+_SUPPORTED_OKF_VERSION = "0.3"
 
 
 @dataclass
@@ -105,7 +105,7 @@ class Report:
 
 
 def validate_bundle(root: Path, profile: str | None = None) -> Report:
-    """Validate every ``.md`` under ``root`` against OKF v0.2 conformance."""
+    """Validate every ``.md`` under ``root`` against OKF v0.3 conformance."""
     if profile not in {None, "hive"}:
         raise ValueError("unknown publication profile")
     root = Path(root).resolve()
@@ -194,11 +194,11 @@ def validate_bundle(root: Path, profile: str | None = None) -> Report:
     return report
 
 
-_HIVE_PROFILE_SCHEMA_VERSION = "1"
+_HIVE_PROFILE_SCHEMA_VERSION = "3"
 _HIVE_PROFILE_SCHEMA = json.loads(
     (
         Path(__file__).with_name("schemas")
-        / "hive-publication-profile.v1.schema.json"
+        / "hive-publication-profile.v3.schema.json"
     ).read_text(encoding="utf-8")
 )
 
@@ -239,10 +239,10 @@ def hive_authoring_errors(frontmatter: dict[str, Any]) -> list[str]:
     errors = [
         message
         for message in _schema_errors(frontmatter, _HIVE_PROFILE_SCHEMA)
-        if message != f"$: {_MISSING_PROPERTY.format(key='origin')}"
+        if message != f"$: {_MISSING_PROPERTY.format(key='x-hive-origin')}"
     ]
-    if "origin" in frontmatter:
-        errors.append("$.origin: assigned at acceptance, do not supply it")
+    if "x-hive-origin" in frontmatter:
+        errors.append("$.x-hive-origin: assigned at acceptance, do not supply it")
     return errors
 
 

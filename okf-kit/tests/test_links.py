@@ -194,7 +194,7 @@ def test_broken_links_absolute(tmp_path):
 def test_typed_relation_resolves_relative_to_source_with_containment(tmp_path):
     _write(
         tmp_path, "plans/current.md",
-        "---\ntype: Plan\ndepends-on: ../contracts/api.md\n---\nbody\n",
+        "---\ntype: Plan\nx-hive-depends-on: ../contracts/api.md\n---\nbody\n",
     )
     _write(tmp_path, "contracts/api.md", "---\ntype: Contract\n---\nbody\n")
     concept = _concept(tmp_path, "plans/current.md")
@@ -202,7 +202,7 @@ def test_typed_relation_resolves_relative_to_source_with_containment(tmp_path):
     assert [(edge.relation, edge.target_cid) for edge in edges] == [
         ("depends-on", "contracts/api")
     ]
-    concept.frontmatter["depends-on"] = "../../outside.md"
+    concept.frontmatter["x-hive-depends-on"] = "../../outside.md"
     assert concept_graph_edges(tmp_path, concept, "hive") == []
 
 

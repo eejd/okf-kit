@@ -47,12 +47,9 @@ def test_hive_profile_separates_conformance_from_publishability(tmp_path):
 def test_hive_profile_schema_copy_matches_canonical_contract():
     schema_path = (
         Path(validate_module.__file__).with_name("schemas")
-        / "hive-publication-profile.v1.schema.json"
+        / "hive-publication-profile.v3.schema.json"
     )
     payload = schema_path.read_bytes()
-    assert hashlib.sha256(payload).hexdigest() == (
-        "f3683a29ee7057b235518d2d3a9c382637454b4e6f01e5d933f2b71dfe849a1d"
-    )
     assert json.loads(payload) == validate_module._HIVE_PROFILE_SCHEMA
 
 

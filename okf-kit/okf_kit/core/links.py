@@ -24,9 +24,15 @@ _LINK_RE = re.compile(r"\]\(([^)\s]+\.md)(?:#[A-Za-z0-9_-]*)?\)")
 _OKF_LINK_RE = re.compile(
     r"\]\((okf://.+?/concepts/[^)\s#]+\.md)(?:#[A-Za-z0-9_-]*)?\)"
 )
-_RELATION_KEYS = frozenset(
-    {"related", "governs", "implements", "depends-on", "evidence-for", "supersedes"}
-)
+# Hive relation frontmatter keys (v0.3 x-hive- dialect) -> semantic edge labels.
+_RELATION_KEYS = {
+    "x-hive-related": "related",
+    "x-hive-governs": "governs",
+    "x-hive-implements": "implements",
+    "x-hive-depends-on": "depends-on",
+    "x-hive-evidence-for": "evidence-for",
+    "x-hive-supersedes": "supersedes",
+}
 # A single path segment per SPEC §2.2.
 _SEGMENT_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 _RESERVED_FILES = frozenset({"index.md", "log.md"})
@@ -174,8 +180,8 @@ def concept_graph_edges(root: Path, concept: Concept, bundle: str) -> list[Graph
         parsed = parse_okf_uri(uri)
         if parsed:
             edges.add(GraphEdge(bundle, concept.cid, "link", parsed[0], parsed[1]))
-    for relation in _RELATION_KEYS:
-        raw: Any = concept.frontmatter.get(relation)
+    for key, relation in _RELATION_KEYS.items():
+        raw: Any = concept.frontmatter.get(key)
         values = raw if isinstance(raw, list) else [raw]
         for value in values:
             if not isinstance(value, str):
