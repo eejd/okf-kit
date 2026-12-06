@@ -53,7 +53,11 @@ def test_hive_profile_schema_copy_matches_canonical_contract():
     assert json.loads(payload) == validate_module._HIVE_PROFILE_SCHEMA
 
 
-def test_hive_profile_shared_conformance_cases(tmp_path):
+def test_hive_profile_shared_conformance_cases(tmp_path, monkeypatch):
+    # The frozen v2 fixture uses the bare-key dialect; it is checked against the
+    # legacy v1 schema explicitly (test-only) rather than through a live fallback.
+    legacy_schema = Path(validate_module.__file__).with_name("schemas") / "hive-publication-profile.v1.schema.json"
+    monkeypatch.setattr(validate_module, "_HIVE_PROFILE_SCHEMA", json.loads(legacy_schema.read_text(encoding="utf-8")))
     fixture_path = Path(__file__).with_name("fixtures") / "hive-publication-conformance.v2.json"
     fixture_bytes = fixture_path.read_bytes()
     assert hashlib.sha256(fixture_bytes).hexdigest() == HIVE_PUBLICATION_CONFORMANCE_V2_SHA256

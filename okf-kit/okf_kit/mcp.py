@@ -641,7 +641,7 @@ def tool_create_concept(
     An explicit ``resource``/``timestamp`` arg overrides a same-named ``extra`` key.
 
     In draft write mode the concept additionally receives the OKF
-    v0.2 trust fields ``status: draft`` and ``generated: {by: process:okf-mcp}``
+    v0.3 trust fields ``status: draft`` and ``generated: {by: process:okf-mcp}``
     (caller-supplied status/generated values are overwritten and verified/trust
     fields are rejected), and the written
     file is committed and pushed; the git outcome is reported in the result's

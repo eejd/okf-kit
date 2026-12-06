@@ -206,6 +206,16 @@ def test_typed_relation_resolves_relative_to_source_with_containment(tmp_path):
     assert concept_graph_edges(tmp_path, concept, "hive") == []
 
 
+def test_retired_bare_relation_keys_produce_no_hive_edges(tmp_path):
+    _write(
+        tmp_path, "plans/current.md",
+        "---\ntype: Plan\ndepends-on: ../contracts/api.md\n---\nbody\n",
+    )
+    _write(tmp_path, "contracts/api.md", "---\ntype: Contract\n---\nbody\n")
+    concept = _concept(tmp_path, "plans/current.md")
+    assert concept_graph_edges(tmp_path, concept, "hive") == []
+
+
 def test_okf_uri_parses_multi_level_bundle_id():
     assert parse_okf_uri("okf://portfolio/science/concepts/research/model.md") == (
         "portfolio/science", "research/model"
