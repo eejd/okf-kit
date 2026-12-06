@@ -648,7 +648,7 @@ def tool_create_concept(
     ``git`` key. A failed commit or push undoes the write and fails the call.
 
     With the ``hive`` publication profile a draft write must meet the profile's
-    required set (``governance`` for governed types; ``origin`` is assigned at
+    required set (``x-hive-governance`` for governed types; ``x-hive-origin`` is assigned at
     acceptance). Optional profile fields are validated when supplied, and the
     result's ``warnings`` names recommended ones that were omitted. Every
     problem is reported in one error and nothing is written.

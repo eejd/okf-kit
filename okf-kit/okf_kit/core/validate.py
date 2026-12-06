@@ -18,7 +18,7 @@ Severity policy:
   frontmatter (a forward-compat sub-bundle marker — NOT an error), missing
   or mismatched ``okf_version``, empty bundles.
 
-v0.2 adds five known frontmatter keys, all optional and none validated
+v0.3 recognizes the v0.2 known frontmatter keys, all optional and none validated
 beyond presence — per the spec's own permissive-conformance rule, consumers
 MUST NOT reject a concept for a missing optional family (provenance, trust,
 lifecycle, computation), so this validator does not shape-check
@@ -28,7 +28,7 @@ lifecycle, computation), so this validator does not shape-check
 SPEC §5.1), ``generated``/``verified`` (trust fields — SPEC §5.2; trust-tier
 derivation from ``verified`` — SPEC §5.3).
 The v0.1 ``timestamp`` field remains recognized for backward compatibility
-even though v0.2 introduces ``generated.at`` for the same purpose.
+even though v0.2 introduced ``generated.at`` for the same purpose.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ _KNOWN_FRONTMATTER_KEYS = frozenset(
         "tags",
         "timestamp",
         "okf_version",
-        # OKF v0.2 additions (SPEC §5):
+        # OKF v0.2+ additions (SPEC §5), current under v0.3:
         "status",
         "stale_after",
         "sources",
@@ -203,6 +203,36 @@ _HIVE_PROFILE_SCHEMA = json.loads(
 )
 
 
+# Bare spellings retired by the v0.3 Hive dialect (their x-hive-* replacements
+# are in the profile). Schema-level extras are permissive, so retirement is a
+# Hive policy check rather than a schema property.
+_RETIRED_BARE_HIVE_KEYS = frozenset(
+    {
+        "governance",
+        "implementation",
+        "applicability",
+        "hive",
+        "owner_repo",
+        "subject_id",
+        "authority",
+        "origin",
+        "related",
+        "governs",
+        "implements",
+        "depends-on",
+        "evidence-for",
+        "supersedes",
+    }
+)
+
+
+def _retired_bare_key_messages(frontmatter: dict[str, Any]) -> list[str]:
+    return [
+        f"$.{key}: retired bare Hive key; use x-hive-{key.replace('_', '-')}"
+        for key in sorted(_RETIRED_BARE_HIVE_KEYS.intersection(frontmatter))
+    ]
+
+
 def _publication_error(report: Report, concept: Any, code: str, message: str) -> None:
     report.publication_errors.append(
         Finding("error", code, message, concept.cid, concept.path)
@@ -219,6 +249,8 @@ def _check_hive_publication(report: Report, concept: Any) -> None:
             "hive-profile-schema",
             message,
         )
+    for message in _retired_bare_key_messages(fm):
+        _publication_error(report, concept, "hive-retired-bare-key", message)
     if "relations" in fm:
         _publication_error(
             report,
@@ -243,6 +275,7 @@ def hive_authoring_errors(frontmatter: dict[str, Any]) -> list[str]:
     ]
     if "x-hive-origin" in frontmatter:
         errors.append("$.x-hive-origin: assigned at acceptance, do not supply it")
+    errors.extend(_retired_bare_key_messages(frontmatter))
     return errors
 
 
