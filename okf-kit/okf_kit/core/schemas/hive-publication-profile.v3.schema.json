@@ -77,5 +77,6 @@
       "items": {"type": "string", "minLength": 1}
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "propertyNames": {"not": {"enum": ["governance", "implementation", "applicability", "hive", "owner_repo", "subject_id", "authority", "origin", "source_payload", "related", "governs", "implements", "depends-on", "evidence-for", "supersedes", "status_note", "source_repo", "source_path", "provenance", "port_class", "plane", "room", "port", "tier", "transport", "host", "exposed", "accepted_decisions", "accepted_design_directions", "authority_note", "decision_date", "delivery_epic", "discussion_date", "evidence_checked", "follow_up_epics", "harness_version", "issue", "adr", "parent_epic", "ratified", "reconciled_at", "related_issues", "research_issue", "revision", "source", "source_commit", "source_memory_hashes", "supplements", "timestamp", "valid_from", "valid_until"]}}
 }

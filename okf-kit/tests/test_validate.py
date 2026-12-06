@@ -14,10 +14,10 @@ from okf_kit.core.validate import Finding, Report, validate_bundle
 HIVE_PUBLICATION_CONFORMANCE_V2_SHA256 = (
     "6243fb8ca565de66da583275369bdf0254967ebad032c524372ae4c18f907f0f"
 )
-# Byte pin of the v0.3 profile vendored from knowledge-hive issue-116-reader
-# schemas/hive-publication-profile.schema.json (blob 08d3bd3d).
+# Byte pin of the v0.3 profile vendored from knowledge-hive main commit
+# 732484aecfb1ef24948c826277c0fdf00c80b49f, schemas/hive-publication-profile.schema.json.
 HIVE_PROFILE_SCHEMA_V3_SHA256 = (
-    "f1e95cfaea8a011a606269a6866b30a442f5e29c8bd8bf400bf2b108de4c07fd"
+    "74c4430aa3cd4f98c6a0f8cac3047e6ebb89e2f1d6331ec93b10121ef1a291c6"
 )
 
 

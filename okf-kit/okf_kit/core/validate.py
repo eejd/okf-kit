@@ -203,26 +203,11 @@ _HIVE_PROFILE_SCHEMA = json.loads(
 )
 
 
-# Bare spellings retired by the v0.3 Hive dialect (their x-hive-* replacements
-# are in the profile). Schema-level extras are permissive, so retirement is a
-# Hive policy check rather than a schema property.
+# Bare spellings retired by the v0.3 Hive dialect. The profile schema lists them
+# in its top-level propertyNames constraint; deriving the set from that list keeps
+# the policy and the schema identical. Schema-level extras are otherwise permissive.
 _RETIRED_BARE_HIVE_KEYS = frozenset(
-    {
-        "governance",
-        "implementation",
-        "applicability",
-        "hive",
-        "owner_repo",
-        "subject_id",
-        "authority",
-        "origin",
-        "related",
-        "governs",
-        "implements",
-        "depends-on",
-        "evidence-for",
-        "supersedes",
-    }
+    _HIVE_PROFILE_SCHEMA.get("propertyNames", {}).get("not", {}).get("enum", [])
 )
 
 
@@ -263,9 +248,9 @@ def _check_hive_publication(report: Report, concept: Any) -> None:
 def hive_authoring_errors(frontmatter: dict[str, Any]) -> list[str]:
     """Hive-profile problems an author can fix before a draft is written.
 
-    This is the concept-level profile minus ``origin``: a native concept's
+    This is the concept-level profile minus ``x-hive-origin``: a native concept's
     origin pins the commit that introduces it, so only the acceptance step
-    can assign it. A caller-supplied ``origin`` is refused for the same
+    can assign it. A caller-supplied ``x-hive-origin`` is refused for the same
     reason (nothing could verify it).
     """
     errors = [

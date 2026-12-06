@@ -6,7 +6,7 @@ description: validate_bundle walks a bundle, classifies every .md into errors/wa
 ---
 # Overview
 
-`okf_kit/core/validate.py` implements OKF v0.2 conformance (SPEC §11; REQ-BM-04, REQ-API-01..04). It walks every `.md` under the root via the safe enumerator, parses each, and classifies findings into three severities. It is **the only judge** — the permissive parser never raises; this module turns parse diagnostics into conformance findings. See [Conformance](/format/conformance.md) for the policy.
+`okf_kit/core/validate.py` implements OKF v0.3 conformance (SPEC §11; REQ-BM-04, REQ-API-01..04). It walks every `.md` under the root via the safe enumerator, parses each, and classifies findings into three severities. It is **the only judge** — the permissive parser never raises; this module turns parse diagnostics into conformance findings. See [Conformance](/format/conformance.md) for the policy.
 
 # Definition
 
@@ -21,9 +21,9 @@ Reserved files get special handling: a root `index.md` is checked only for `okf_
 # Hive publication profile
 
 `validate_bundle(root, profile="hive")` additionally checks each concept against the
-versioned `hive-publication-profile.v1.schema.json` copied byte-for-byte from the canonical
+versioned `hive-publication-profile.v3.schema.json` copied byte-for-byte from the canonical
 knowledge-hive contract. It requires the controlled type, title, status, and an origin with an exact 40-character
-lowercase Git commit and `sha256:` digest, plus `governance` for governed types (ADR, Decision,
+lowercase Git commit and `sha256:` digest, plus `x-hive-governance` for governed types (ADR, Decision,
 Plan, Architecture, Contract, Runbook, Epic). The implementation, applicability, hive, owner
 repository, subject identity and authority fields are optional but validated when present. Typed
 relations are top-level lists of unique, non-empty targets; the legacy nested `relations`
