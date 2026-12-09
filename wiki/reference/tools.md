@@ -15,19 +15,25 @@ Most commands operate on a *bundle* — a directory of OKF `.md` concept files. 
 
 Full-text discovery. Ranked hits (exact title > frontmatter > body) with a snippet. Cheap: ids + snippets, no full bodies — the first step of progressive context.
 
-- **CLI:** `okf search <bundle> <query> [--type T --tag T --metadata KEY=JSON --limit N --cursor C --response-version v1|legacy] [--json]`
-- **MCP:** `search(bundle, query, type[]?, tag[]?, metadata?, limit?, cursor?, response_version='v1') -> {schema_version,results,total,next_cursor}`
+- **CLI:** `okf search <bundle> <query> [--type T --tag T --metadata KEY=JSON --limit N --cursor C --response-version v1|legacy --include-history] [--json]`
+- **MCP:** `search(bundle, query, type[]?, tag[]?, metadata?, limit?, cursor?, response_version='v1', include_history=false) -> {schema_version,results,total,next_cursor,non_current_hidden}`
 
 <!-- desc:start -->
-Discover OKF concepts without loading full bodies. Searches title, description, body, tags, and type, then returns ranked hits with cid/title/type/snippet/score. Use this before read_concept when you do not already know the concept id, and narrow with type[], tag[], or exact metadata facets when the bundle is large. Returns a page with schema_version, results, total, and an opaque next_cursor bound to the query, filters, and bundle revision. Set response_version='legacy' while migrating pre-0.3 list clients. Empty query lists concepts after filters. Example: search(bundle='analytics', query='customer churn', type=['Metric','Table']).
+Discover OKF concepts without loading full bodies. Searches title, description, body, tags, and type, then returns ranked hits with cid/title/type/snippet/score. Use this before read_concept when you do not already know the concept id, and narrow with type[], tag[], or exact metadata facets when the bundle is large. Returns a page with schema_version, results, total, non_current_hidden, and an opaque next_cursor bound to the query, filters, bundle revision, and history view. Hits whose currency is not current (superseded, withdrawn, historical, expired, in-progress, invalid) are hidden by default and counted in non_current_hidden; set include_history=true to return them. Set response_version='legacy' while migrating pre-0.3 list clients. Empty query lists concepts after filters. Example: search(bundle='analytics', query='customer churn', type=['Metric','Table']).
 <!-- desc:end -->
 
 The v1 response is exactly
-`{"schema_version":"1","results":[Hit,...],"total":N,"next_cursor":null|string}`, where each
-`Hit` contains `cid`, `title`, `type`, `snippet`, and numeric `score`. `total` counts every match
-before pagination. `next_cursor` is null on the final page. Legacy mode returns `[Hit,...]`
-directly and rejects any cursor. CLI `--response-version` selects this shape only with `--json`;
-plain output remains one tab-separated row per hit and prints `no results` for an empty page.
+`{"schema_version":"1","results":[Hit,...],"total":N,"next_cursor":null|string,"non_current_hidden":N}`,
+where each `Hit` contains `cid`, `title`, `type`, `snippet`, numeric `score`, and `currency`
+(`{state, reason, expired, has_successor}`). By default only hits whose `currency.state` is
+`current` are returned; the others are counted in `non_current_hidden`. `total` and pagination
+count only the returned (visible) set. `include_history=true` (CLI `--include-history`) returns
+every hit and sets `non_current_hidden` to 0. A cursor binds to the history view and is rejected
+when reused in the other view. `next_cursor` is null on the final page. Legacy mode
+(`response_version='legacy'`) returns the same filtered `[Hit,...]` list directly, with per-hit
+`currency` and no `non_current_hidden` counter, and rejects any cursor. CLI `--response-version`
+selects this shape only with `--json`; plain output remains one tab-separated row per hit and
+prints `no results` for an empty page.
 
 ## read_concept
 
@@ -44,11 +50,13 @@ Read a concept by id, or progressively load its linked neighborhood. depth=0 ret
 
 Return relation metadata without loading bodies.
 
-- **MCP:** `graph_links(bundle, concept_id, direction='both', relation[]?) -> {bundle,concept_id,direction,edges}`
+- **MCP:** `graph_links(bundle, concept_id, direction='both', relation[]?) -> {bundle,concept_id,direction,edges,incomplete,unavailable_members}`
 
 <!-- desc:start -->
-Traverse graph edges without loading concept bodies. Returns typed incoming, outgoing, or bidirectional edges for one concept, including cross-bundle okf:// relations when the target bundle, including a multi-level bundle id, is registered. Filter by relation when only governs, implements, depends-on, evidence-for, supersedes, related, or ordinary Markdown links matter.
+Traverse graph edges without loading concept bodies. Returns typed incoming, outgoing, or bidirectional edges for one concept, including cross-bundle okf:// relations when the target bundle, including a multi-level bundle id, is registered. Filter by relation when only governs, implements, depends-on, evidence-for, supersedes, related, or ordinary Markdown links matter. Other registered members that are unavailable are skipped and reported in unavailable_members with incomplete=true; the requested bundle itself must be available or the call errors.
 <!-- desc:end -->
+
+`incomplete` is `false` and `unavailable_members` is `[]` when every registered member was scanned. Otherwise `unavailable_members` lists `{bundle, reason}` for each skipped member, and edges that target those members are absent. The requested `bundle` itself must be available, or the call errors.
 
 ## validate
 
@@ -94,7 +102,7 @@ bundle at `/bundle` registers it as `bundle`), while an explicit `NAME=PATH` arg
 independently. Call this when you don't already know which `bundle` value the other tools
 expect.
 
-- **MCP:** `list_bundles() -> [{bundle, path}, ...]`
+- **MCP:** `list_bundles() -> [{bundle, path, available, reason}, ...]` (`available` is false with a `reason` such as `path does not exist` when a registered member cannot be read; every read tool on such a member raises `bundle '<name>' is unavailable: <reason>`)
 
 <!-- desc:start -->
 List every bundle name registered on this server, alphabetically sorted (not registration order), the only valid values for the 'bundle' argument every other tool requires. Call this first if you don't already know the registered name — it is not always the same as the corpus's conceptual name (e.g. a server may register a bundle as 'bundle' if that is its mount directory's basename). Example: list_bundles().

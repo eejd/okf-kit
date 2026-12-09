@@ -5,8 +5,11 @@ SEARCH_DESC = (
     "tags, and type, then returns ranked hits with cid/title/type/snippet/score. Use this "
     "before read_concept when you do not already know the concept id, and narrow with "
     "type[], tag[], or exact metadata facets when the bundle is large. Returns a page with "
-    "schema_version, results, total, and an opaque next_cursor bound to the query, filters, "
-    "and bundle revision. Set response_version='legacy' while migrating pre-0.3 list clients. "
+    "schema_version, results, total, non_current_hidden, and an opaque next_cursor bound to "
+    "the query, filters, bundle revision, and history view. Hits whose currency is not current "
+    "(superseded, withdrawn, historical, expired, in-progress, invalid) are hidden by default "
+    "and counted in non_current_hidden; set include_history=true to return them. Set "
+    "response_version='legacy' while migrating pre-0.3 list clients. "
     "Empty query lists concepts after filters. "
     "Example: search(bundle='analytics', query='customer churn', type=['Metric','Table'])."
 )
@@ -36,7 +39,9 @@ GRAPH_DESC = (
     "or bidirectional edges for one concept, including cross-bundle okf:// relations when the "
     "target bundle, including a multi-level bundle id, is registered. Filter by relation when "
     "only governs, implements, depends-on, evidence-for, supersedes, related, or ordinary "
-    "Markdown links matter."
+    "Markdown links matter. Other registered members that are unavailable are skipped and "
+    "reported in unavailable_members with incomplete=true; the requested bundle itself must be "
+    "available or the call errors."
 )
 
 CREATE_DESC = (

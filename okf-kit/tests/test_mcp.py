@@ -248,7 +248,9 @@ def test_registry_accepts_dict_form_unchanged(tmp_path: Path):
 def test_tool_list_bundles_reports_registered_names(tmp_path: Path):
     reg = BundleRegistry({"kb": _bundle(tmp_path)})
     listed = tool_list_bundles(reg)
-    assert listed == [{"bundle": "kb", "path": str(reg.get("kb"))}]
+    assert listed == [
+        {"bundle": "kb", "path": str(reg.get("kb")), "available": True, "reason": None}
+    ]
 
 
 def test_parse_bundle_arg_bare_path_uses_basename():

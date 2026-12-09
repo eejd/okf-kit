@@ -36,8 +36,10 @@ concept-read locality, bundle growth) and let that data decide. See
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,10 +53,12 @@ from pydantic import Field
 
 from okf_kit import tool_descriptions
 from okf_kit.core import context as context_mod
+from okf_kit.core.availability import BundleUnavailableError, require_available, unavailable_reason
+from okf_kit.core.currency import utc_now
 from okf_kit.core.gitio import GitWriter
 from okf_kit.core.links import GraphEdge, concept_graph_edges, iter_concept_files, resolve_cid_path
 from okf_kit.core.parse import parse_concept
-from okf_kit.core.search import Hit, build_index, search_page
+from okf_kit.core.search import Hit, build_index, currency_page
 from okf_kit.core.sync import DEFAULT_REVALIDATE_SECONDS, SyncCoordinator
 from okf_kit.core.templates import create_concept, init_bundle
 from okf_kit.core.validate import hive_authoring_errors, validate_bundle
@@ -210,6 +214,15 @@ SearchResponseVersion = Annotated[
         description=(
             "Response contract: v1 returns a cursor page; legacy returns the pre-0.3 hit list."
         ),
+    ),
+]
+IncludeHistory = Annotated[
+    bool,
+    Field(
+        description=(
+            "Include non-current concepts (superseded, deprecated, expired, historical, draft). "
+            "Default false: they are counted in non_current_hidden instead."
+        )
     ),
 ]
 Direction = Annotated[
@@ -377,9 +390,16 @@ class BundleRegistry:
         self._bundles: dict[str, Path] = resolved
 
     def get(self, name: str) -> Path:
+        """Return the root of a bundle that is usable now; raises if unknown or unavailable."""
         if name not in self._bundles:
             registered = ", ".join(self.names()) or "none"
             raise KeyError(f"unknown bundle {name!r} (registered: {registered})")
+        root = self._bundles[name]
+        require_available(name, root)
+        return root
+
+    def path(self, name: str) -> Path:
+        """Registered root for ``name`` without an availability check (for listing)."""
         return self._bundles[name]
 
     def names(self) -> list[str]:
@@ -402,7 +422,7 @@ class GitBackend:
 
     def writer_for(self, bundle: str) -> GitWriter | None:
         if bundle not in self._writers:
-            self._writers[bundle] = GitWriter.discover(self._reg.get(bundle))
+            self._writers[bundle] = GitWriter.discover(self._reg.path(bundle))
         return self._writers[bundle]
 
     def require_branch(self, bundle: str, expected_branch: str) -> GitWriter:
@@ -425,6 +445,8 @@ def tool_search(
     metadata: MetadataFilter = None,
     cursor: SearchCursor = None,
     response_version: SearchResponseVersion = "v1",
+    include_history: bool = False,
+    clock: Callable[[], datetime] = utc_now,
 ) -> dict[str, Any] | list[dict[str, Any]]:
     started_at = time.monotonic()
     ok = False
@@ -435,18 +457,28 @@ def tool_search(
         if response_version == "legacy" and cursor is not None:
             raise ValueError("legacy search responses do not accept a cursor")
         index = build_index(reg.get(bundle))
-        hits, total, next_cursor = search_page(
-            index, query, type=type, tag=tag, metadata=metadata, limit=limit, cursor=cursor
+        page = currency_page(
+            index,
+            query,
+            now=clock(),
+            type=type,
+            tag=tag,
+            metadata=metadata,
+            limit=limit,
+            cursor=cursor,
+            include_history=include_history,
         )
         ok = True
-        results = [_hit_dict(h) for h in hits]
+        hits = page.hits
+        results = [_hit_dict(h, page.currency[h.cid]) for h in hits]
         if response_version == "legacy":
             return results
         return {
             "schema_version": "1",
             "results": results,
-            "total": total,
-            "next_cursor": next_cursor,
+            "total": page.total,
+            "next_cursor": page.next_cursor,
+            "non_current_hidden": page.hidden,
         }
     finally:
         _log_tool_call(
@@ -499,18 +531,23 @@ def tool_graph_links(
         if resolve_cid_path(reg.get(bundle), concept_id) is None:
             raise context_mod.ConceptNotFound(concept_id, [])
         allowed = set(relation) if relation else None
-        registered = set(reg.names())
-        for source_bundle in reg.names():
-            root = reg.get(source_bundle)
+        roots: dict[BundleName, Path] = {}
+        unavailable: list[dict[str, str]] = []
+        for name in reg.names():
+            try:
+                roots[name] = reg.get(name)
+            except BundleUnavailableError:
+                unavailable.append(
+                    {"bundle": name, "reason": unavailable_reason(reg.path(name)) or "unknown"}
+                )
+        for source_bundle, root in roots.items():
             for md in iter_concept_files(root):
                 concept = parse_concept(md, root)
                 if concept.reserved is not None:
                     continue
                 for edge in concept_graph_edges(root, concept, source_bundle):
-                    if (
-                        edge.target_bundle not in registered
-                        or resolve_cid_path(reg.get(edge.target_bundle), edge.target_cid) is None
-                    ):
+                    target_root = roots.get(edge.target_bundle)
+                    if target_root is None or resolve_cid_path(target_root, edge.target_cid) is None:
                         continue
                     outgoing = edge.source_bundle == bundle and edge.source_cid == concept_id
                     incoming = edge.target_bundle == bundle and edge.target_cid == concept_id
@@ -526,6 +563,8 @@ def tool_graph_links(
             "concept_id": concept_id,
             "direction": direction,
             "edges": edges,
+            "incomplete": bool(unavailable),
+            "unavailable_members": unavailable,
         }
     finally:
         _log_tool_call(
@@ -751,7 +790,7 @@ def tool_init_bundle(
             if expected_branch is None:
                 raise ValueError("draft writes require an explicit expected branch")
             git.require_branch(bundle, expected_branch)
-        path = init_bundle(reg.get(bundle), okf_version=okf_version)
+        path = init_bundle(reg.path(bundle), okf_version=okf_version)
         result: dict[str, Any] = {"initialized": True, "path": str(path)}
         git_outcome = _git_commit_result(
             git,
@@ -848,7 +887,14 @@ def tool_list_bundles(reg: BundleRegistry) -> list[dict[str, Any]]:
     try:
         names = reg.names()
         ok = True
-        return [{"bundle": name, "path": str(reg.get(name))} for name in names]
+        out: list[dict[str, Any]] = []
+        for name in names:
+            root = reg.path(name)
+            reason = unavailable_reason(root)
+            out.append(
+                {"bundle": name, "path": str(root), "available": reason is None, "reason": reason}
+            )
+        return out
     finally:
         _log_tool_call("list_bundles", started_at, ok, n_bundles=len(names))
 
@@ -867,6 +913,7 @@ def make_server(
     sync_branch: str | None = None,
     sync_revalidate: float = DEFAULT_REVALIDATE_SECONDS,
     refresh_route: bool = True,
+    clock: Callable[[], datetime] = utc_now,
 ) -> FastMCP:
     """Build a FastMCP server with tools + per-concept ``okf://`` resources.
 
@@ -1009,9 +1056,22 @@ def make_server(
         metadata: MetadataFilter = None,
         cursor: SearchCursor = None,
         response_version: SearchResponseVersion = "v1",
+        include_history: IncludeHistory = False,
     ) -> dict[str, Any] | list[dict[str, Any]]:
         _revalidate(bundle)
-        return tool_search(reg, bundle, query, type, tag, limit, metadata, cursor, response_version)
+        return tool_search(
+            reg,
+            bundle,
+            query,
+            type,
+            tag,
+            limit,
+            metadata,
+            cursor,
+            response_version,
+            include_history=include_history,
+            clock=clock,
+        )
 
     @server.tool(
         name="read_concept",
@@ -1219,6 +1279,9 @@ def _register_refresh_route(
     server.custom_route("/okf/refresh", methods=["POST"], name="okf_refresh")(_refresh)
 
 
+_log = logging.getLogger(__name__)
+
+
 def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
     """Wire ``resources/list`` and ``resources/read`` to re-scan the disk live.
 
@@ -1255,7 +1318,11 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
     async def _list() -> list[MCPResource]:
         resources: list[MCPResource] = []
         for name in reg.names():
-            root = reg.get(name)
+            try:
+                root = reg.get(name)
+            except BundleUnavailableError as exc:
+                _log.warning("resources/list skipped member: %s", exc)
+                continue
             for md in iter_concept_files(root):
                 concept = parse_concept(md, root)
                 if concept.reserved is not None:
@@ -1306,13 +1373,14 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
     server.read_resource = _read  # type: ignore[method-assign]
 
 
-def _hit_dict(hit: Hit) -> dict[str, Any]:
+def _hit_dict(hit: Hit, currency: dict[str, Any]) -> dict[str, Any]:
     return {
         "cid": hit.cid,
         "title": hit.title,
         "type": hit.type,
         "snippet": hit.snippet,
         "score": hit.score,
+        "currency": currency,
     }
 
 

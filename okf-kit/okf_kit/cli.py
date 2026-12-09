@@ -14,7 +14,9 @@ from typing import Any
 from okf_kit.core import context as context_mod
 from okf_kit.core.context import ConceptNotFound
 from okf_kit.core.index import regenerate_indexes
-from okf_kit.core.search import build_index, search_page
+from okf_kit.core.availability import require_available
+from okf_kit.core.currency import utc_now
+from okf_kit.core.search import build_index, currency_page
 from okf_kit.core.templates import TEMPLATE_TYPES, create_concept, init_bundle
 from okf_kit.core.validate import Report, validate_bundle
 from okf_kit.tool_descriptions import READ_DESC, SEARCH_DESC, VALIDATE_DESC
@@ -88,6 +90,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_search.add_argument(
         "--response-version", choices=("v1", "legacy"), default="v1",
         help="JSON response contract; legacy emits the pre-0.3 hit list.",
+    )
+    p_search.add_argument(
+        "--include-history", action="store_true",
+        help="Include non-current concepts (superseded, deprecated, expired, historical, draft).",
     )
     p_search.add_argument(
         "--metadata", action="append", default=[], metavar="KEY=JSON",
@@ -247,6 +253,7 @@ def _cmd_new(args: argparse.Namespace) -> int:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
+    require_available(args.bundle, Path(args.bundle))
     report = validate_bundle(Path(args.bundle), profile=args.profile)
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, default=str))
@@ -258,26 +265,30 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 def _cmd_search(args: argparse.Namespace) -> int:
     if args.response_version == "legacy" and args.cursor:
         raise ValueError("legacy search responses do not accept a cursor")
+    require_available(args.bundle, Path(args.bundle))
     index = build_index(Path(args.bundle))
     metadata = _parse_metadata_filters(args.metadata)
-    hits, total, next_cursor = search_page(
+    page = currency_page(
         index,
         args.query,
+        now=utc_now(),
         type=args.type or None,
         tag=args.tag or None,
         metadata=metadata or None,
         limit=args.limit,
         cursor=args.cursor,
+        include_history=args.include_history,
     )
+    hits = page.hits
     if args.json:
-        results = [_hit_dict(h) for h in hits]
+        results = [_hit_dict(h, page.currency[h.cid]) for h in hits]
         payload: Any
         if args.response_version == "legacy":
             payload = results
         else:
             payload = {
-                "schema_version": "1", "results": results, "total": total,
-                "next_cursor": next_cursor,
+                "schema_version": "1", "results": results, "total": page.total,
+                "next_cursor": page.next_cursor, "non_current_hidden": page.hidden,
             }
         print(json.dumps(payload, indent=2))
     else:
@@ -286,6 +297,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
 
 
 def _cmd_read(args: argparse.Namespace) -> int:
+    require_available(args.bundle, Path(args.bundle))
     text = context_mod.read_concept(
         Path(args.bundle),
         args.concept_id,
@@ -397,13 +409,14 @@ def _print_hits(hits: list[Any]) -> None:
         print(f"{hit.cid}\t[{hit.type}]\t{hit.title}\t{snippet}")
 
 
-def _hit_dict(hit: Any) -> dict[str, Any]:
+def _hit_dict(hit: Any, currency: dict[str, Any]) -> dict[str, Any]:
     return {
         "cid": hit.cid,
         "title": hit.title,
         "type": hit.type,
         "snippet": hit.snippet,
         "score": hit.score,
+        "currency": currency,
     }
 
 
