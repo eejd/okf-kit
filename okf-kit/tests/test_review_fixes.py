@@ -164,3 +164,87 @@ def test_web_api_unreadable_subtree_returns_503_json(tmp_path: Path):
         (root / "locked").chmod(0o755)
     assert resp.status == 503
     assert "unreadable subdirectory" in json.loads(resp.body)["error"]
+
+
+def _bundle_with_locked_file(base: Path, name: str) -> Path:
+    root = base / name
+    root.mkdir()
+    (root / "a.md").write_text("---\ntitle: A\n---\nalpha\n", encoding="utf-8")
+    locked = root / "b.md"
+    locked.write_text("---\ntitle: B\n---\nbeta\n", encoding="utf-8")
+    locked.chmod(0)
+    return root
+
+
+def test_parse_concept_unreadable_file_is_unavailable_not_permission_error(tmp_path: Path):
+    _skip_if_root()
+    from okf_kit.core.parse import parse_concept
+
+    root = _bundle_with_locked_file(tmp_path, "kb")
+    try:
+        with pytest.raises(BundleUnavailableError, match="unreadable file"):
+            parse_concept(root / "b.md", root)
+    finally:
+        (root / "b.md").chmod(0o644)
+
+
+def test_graph_links_sibling_unreadable_file_is_reported_not_raised(tmp_path: Path):
+    _skip_if_root()
+    from okf_kit.mcp import tool_graph_links
+
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (kb / "a.md").write_text("---\ntitle: A\n---\nalpha\n", encoding="utf-8")
+    sib = _bundle_with_locked_file(tmp_path, "sib")
+    try:
+        result = tool_graph_links(BundleRegistry({"kb": kb, "sib": sib}), "kb", "a")
+    finally:
+        (sib / "b.md").chmod(0o644)
+    assert result["incomplete"] is True
+    assert result["unavailable_members"] == [{"bundle": "sib", "reason": "unreadable file"}]
+
+
+def test_graph_links_requested_bundle_unreadable_file_raises(tmp_path: Path):
+    _skip_if_root()
+    from okf_kit.mcp import tool_graph_links
+
+    kb = _bundle_with_locked_file(tmp_path, "kb")
+    try:
+        with pytest.raises(BundleUnavailableError, match="unreadable file"):
+            tool_graph_links(BundleRegistry({"kb": kb}), "kb", "a")
+    finally:
+        (kb / "b.md").chmod(0o644)
+
+
+def test_resources_list_skips_sibling_with_unreadable_file(tmp_path: Path, caplog):
+    _skip_if_root()
+    import asyncio
+    import logging
+
+    from okf_kit.mcp import make_server
+
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (kb / "good.md").write_text("---\ntitle: G\n---\nbody\n", encoding="utf-8")
+    sib = _bundle_with_locked_file(tmp_path, "sib")
+    try:
+        server = make_server([("kb", kb), ("sib", sib)])
+        with caplog.at_level(logging.WARNING, logger="okf_kit.mcp"):
+            resources = asyncio.run(server.list_resources())
+    finally:
+        (sib / "b.md").chmod(0o644)
+    uris = {str(r.uri) for r in resources}
+    assert "okf://kb/concepts/good.md" in uris
+    assert not any(uri.startswith("okf://sib/") for uri in uris)
+    assert any("sib" in rec.getMessage() for rec in caplog.records)
+
+
+def test_web_api_unreadable_file_returns_503_json(tmp_path: Path):
+    _skip_if_root()
+    root = _bundle_with_locked_file(tmp_path, "kb")
+    try:
+        resp = route("GET", "/api/validate", root)
+    finally:
+        (root / "b.md").chmod(0o644)
+    assert resp.status == 503
+    assert "unreadable file" in json.loads(resp.body)["error"]

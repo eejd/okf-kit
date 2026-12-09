@@ -545,15 +545,14 @@ def tool_graph_links(
         scans: dict[BundleName, list[Path]] = {}
         for name, scanned_root in list(roots.items()):
             try:
-                scans[name] = list(iter_concept_files(scanned_root))
+                scans[name] = [parse_concept(md, scanned_root) for md in iter_concept_files(scanned_root)]
             except BundleUnavailableError as exc:
                 if name == bundle:
                     raise
                 unavailable.append({"bundle": name, "reason": str(exc)})
                 del roots[name]
         for source_bundle, root in roots.items():
-            for md in scans[source_bundle]:
-                concept = parse_concept(md, root)
+            for concept in scans[source_bundle]:
                 if concept.reserved is not None:
                     continue
                 for edge in concept_graph_edges(root, concept, source_bundle):
@@ -1331,12 +1330,11 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
         for name in reg.names():
             try:
                 root = reg.get(name)
-                files = list(iter_concept_files(root))
+                files = [parse_concept(md, root) for md in iter_concept_files(root)]
             except BundleUnavailableError as exc:
                 _log.warning("resources/list skipped member %r: %s", name, exc)
                 continue
-            for md in files:
-                concept = parse_concept(md, root)
+            for concept in files:
                 if concept.reserved is not None:
                     continue
                 cid = concept.cid
