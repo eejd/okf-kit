@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from okf_kit.core.availability import unavailable_reason
+from okf_kit.core.availability import BundleUnavailableError, unavailable_reason
 from okf_kit.core.links import (
     build_adjacency,
     build_backlinks,
@@ -49,6 +49,14 @@ def _not_found() -> Response:
 
 
 def route(method: str, path: str, bundle_root: Path) -> Response:
+    """Pure router: map a (method, path) to a Response. Tested without sockets."""
+    try:
+        return _route(method, path, bundle_root)
+    except BundleUnavailableError as exc:
+        return Response(503, "application/json", json.dumps({"error": f"bundle is unavailable: {exc}"}).encode())
+
+
+def _route(method: str, path: str, bundle_root: Path) -> Response:
     """Pure router: map a (method, path) to a Response. Tested without sockets."""
     if method != "GET":
         return Response(405, "application/json", b'{"error":"method not allowed"}')

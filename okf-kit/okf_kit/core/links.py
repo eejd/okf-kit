@@ -92,7 +92,7 @@ def _markdown_files(root: Path) -> list[Path]:
     """Sorted ``*.md`` paths under ``root``; an unreadable subdirectory is an error, not a gap."""
 
     def _unreadable(_: OSError) -> None:
-        raise BundleUnavailableError("bundle has an unreadable subdirectory")
+        raise BundleUnavailableError("unreadable subdirectory")
 
     found: list[Path] = []
     for dirpath, _dirnames, filenames in os.walk(root, onerror=_unreadable):
