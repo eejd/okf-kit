@@ -12,12 +12,14 @@ check rejects anything that escapes (including symlinks).
 """
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from okf_kit.core.availability import BundleUnavailableError
 from okf_kit.core.model import Concept
 
 _LINK_RE = re.compile(r"\]\(([^)\s]+\.md)(?:#[A-Za-z0-9_-]*)?\)")
@@ -86,6 +88,18 @@ def is_within(path: Path, root: Path) -> bool:
     return True
 
 
+def _markdown_files(root: Path) -> list[Path]:
+    """Sorted ``*.md`` paths under ``root``; an unreadable subdirectory is an error, not a gap."""
+
+    def _unreadable(_: OSError) -> None:
+        raise BundleUnavailableError("bundle has an unreadable subdirectory")
+
+    found: list[Path] = []
+    for dirpath, _dirnames, filenames in os.walk(root, onerror=_unreadable):
+        found.extend(Path(dirpath) / name for name in filenames if name.endswith(".md"))
+    return sorted(found)
+
+
 def iter_concept_files(root: Path) -> Iterator[Path]:
     """Yield resolved, in-bundle ``.md`` paths — symlink escapes and dupes skipped.
 
@@ -95,7 +109,7 @@ def iter_concept_files(root: Path) -> Iterator[Path]:
     """
     root_resolved = Path(root).resolve()
     seen: set[str] = set()
-    for candidate in sorted(root_resolved.rglob("*.md")):
+    for candidate in _markdown_files(root_resolved):
         try:
             resolved = candidate.resolve()
         except OSError:

@@ -183,15 +183,15 @@ def test_search_cursor_is_bound_to_query_filters_and_revision(tmp_path):
     index = build_index(tmp_path)
     _, _, cursor = search_page(index, "common", metadata={"status": "stable"}, limit=1)
     assert cursor
-    with pytest.raises(ValueError, match="does not match"):
+    with pytest.raises(ValueError, match="no longer matches"):
         search_page(index, "different", metadata={"status": "stable"}, limit=1, cursor=cursor)
-    with pytest.raises(ValueError, match="does not match"):
+    with pytest.raises(ValueError, match="no longer matches"):
         search_page(index, "common", metadata={"status": "draft"}, limit=1, cursor=cursor)
     (tmp_path / "a.md").write_text(
         "---\ntype: T\ntitle: Changed\ndescription: d\nstatus: stable\n---\ncommon\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="does not match"):
+    with pytest.raises(ValueError, match="no longer matches"):
         search_page(
             build_index(tmp_path), "common", metadata={"status": "stable"},
             limit=1, cursor=cursor,

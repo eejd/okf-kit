@@ -58,7 +58,7 @@ from okf_kit.core.currency import utc_now
 from okf_kit.core.gitio import GitWriter
 from okf_kit.core.links import GraphEdge, concept_graph_edges, iter_concept_files, resolve_cid_path
 from okf_kit.core.parse import parse_concept
-from okf_kit.core.search import Hit, build_index, currency_page
+from okf_kit.core.search import Hit, build_index, currency_page, search_page
 from okf_kit.core.sync import DEFAULT_REVALIDATE_SECONDS, SyncCoordinator
 from okf_kit.core.templates import create_concept, init_bundle
 from okf_kit.core.validate import hive_authoring_errors, validate_bundle
@@ -457,6 +457,11 @@ def tool_search(
         if response_version == "legacy" and cursor is not None:
             raise ValueError("legacy search responses do not accept a cursor")
         index = build_index(reg.get(bundle))
+        if response_version == "legacy":
+            # Pre-change legacy contract: unfiltered search_page rows, bare hit fields only.
+            hits = search_page(index, query, type=type, tag=tag, metadata=metadata, limit=limit)[0]
+            ok = True
+            return [_hit_dict(h) for h in hits]
         page = currency_page(
             index,
             query,
@@ -470,12 +475,9 @@ def tool_search(
         )
         ok = True
         hits = page.hits
-        results = [_hit_dict(h, page.currency[h.cid]) for h in hits]
-        if response_version == "legacy":
-            return results
         return {
             "schema_version": "1",
-            "results": results,
+            "results": [_hit_dict(h, page.currency[h.cid]) for h in hits],
             "total": page.total,
             "next_cursor": page.next_cursor,
             "non_current_hidden": page.hidden,
@@ -1373,15 +1375,17 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
     server.read_resource = _read  # type: ignore[method-assign]
 
 
-def _hit_dict(hit: Hit, currency: dict[str, Any]) -> dict[str, Any]:
-    return {
+def _hit_dict(hit: Hit, currency: dict[str, Any] | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {
         "cid": hit.cid,
         "title": hit.title,
         "type": hit.type,
         "snippet": hit.snippet,
         "score": hit.score,
-        "currency": currency,
     }
+    if currency is not None:
+        row["currency"] = currency
+    return row
 
 
 def _parse_bundle_arg(raw: str) -> tuple[str, str]:

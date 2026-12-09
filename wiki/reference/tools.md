@@ -30,8 +30,7 @@ where each `Hit` contains `cid`, `title`, `type`, `snippet`, numeric `score`, an
 count only the returned (visible) set. `include_history=true` (CLI `--include-history`) returns
 every hit and sets `non_current_hidden` to 0. A cursor binds to the history view and is rejected
 when reused in the other view. `next_cursor` is null on the final page. Legacy mode
-(`response_version='legacy'`) returns the same filtered `[Hit,...]` list directly, with per-hit
-`currency` and no `non_current_hidden` counter, and rejects any cursor. CLI `--response-version`
+(`response_version='legacy'`) returns the pre-0.3 unfiltered `[Hit,...]` list directly, with only `cid`, `title`, `type`, `snippet`, and `score` per hit: no `currency`, no default currency filtering, no `non_current_hidden` counter, and it rejects any cursor. CLI `--response-version`
 selects this shape only with `--json`; plain output remains one tab-separated row per hit and
 prints `no results` for an empty page.
 

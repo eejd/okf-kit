@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from okf_kit.core.availability import unavailable_reason
 from okf_kit.core.links import (
     build_adjacency,
     build_backlinks,
@@ -56,6 +57,10 @@ def route(method: str, path: str, bundle_root: Path) -> Response:
     qs = parse_qs(parsed.query)
     root = Path(bundle_root).resolve()
 
+    if seg.startswith("/api/"):
+        reason = unavailable_reason(root)
+        if reason is not None:
+            return Response(503, "application/json", json.dumps({"error": f"bundle is unavailable: {reason}"}).encode())
     if seg == "/api/index":
         return _api_index(root)
     if seg == "/api/validate":

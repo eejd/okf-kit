@@ -138,20 +138,11 @@ def test_cursor_paging_counts_only_visible_set(tmp_path: Path):
 def test_cursor_from_default_view_is_rejected_in_history_view(tmp_path: Path):
     reg = BundleRegistry({"kb": _currency_bundle(tmp_path)})
     first = tool_search(reg, "kb", "alpha", limit=2, clock=_clock)
-    with pytest.raises(ValueError, match="does not match"):
+    with pytest.raises(ValueError, match="no longer matches"):
         tool_search(
             reg, "kb", "alpha", limit=2, cursor=first["next_cursor"],
             include_history=True, clock=_clock,
         )
-
-
-def test_legacy_response_is_filtered_list_with_currency_and_no_counters(tmp_path: Path):
-    reg = BundleRegistry({"kb": _currency_bundle(tmp_path)})
-    rows = tool_search(reg, "kb", "alpha", response_version="legacy", clock=_clock)
-    assert isinstance(rows, list)
-    assert sorted(r["cid"] for r in rows) == ["cur1", "cur2", "cur3"]
-    assert all(r["currency"]["state"] == "current" for r in rows)
-    assert not any("non_current_hidden" in r for r in rows)
 
 
 def test_cli_json_reports_non_current_hidden(tmp_path: Path, capsys):

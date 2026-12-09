@@ -477,7 +477,9 @@ def _decode_cursor(cursor: str | None, expected_signature: str) -> int:
         if not isinstance(offset, int):
             raise ValueError("invalid search cursor")
         if payload.get("signature") != expected_signature:
-            raise ValueError("search cursor does not match query, filters, or bundle revision")
+            raise ValueError(
+                "search cursor no longer matches (results changed since the cursor was issued); restart the search"
+            )
     except json.JSONDecodeError as exc:
         raise ValueError("invalid search cursor") from exc
     except (binascii.Error, UnicodeError) as exc:

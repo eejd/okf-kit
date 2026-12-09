@@ -103,7 +103,7 @@ def evaluate(meta: Mapping[str, Any], now: dt.datetime) -> Facets:
     status = meta.get("status")
     applicability = _applicability(meta)
 
-    if status is not None and status not in STANDARD_STATUSES:
+    if status is not None and (not isinstance(status, str) or status not in STANDARD_STATUSES):
         # A nonstandard primary status (e.g. a literal `withdrawn`) is not repaired.
         return Facets("invalid", f"nonstandard-status: {status!r}", expired, has_successor, deadline)
     if status == "draft":
