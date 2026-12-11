@@ -7,6 +7,7 @@ trailing marker naming anything omitted.
 """
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 from okf_kit.core.links import (
@@ -16,6 +17,7 @@ from okf_kit.core.links import (
     iter_concept_files,
     resolve_cid_path,
 )
+from okf_kit.core.currency import Facets, evaluate, utc_now
 from okf_kit.core.model import Concept
 from okf_kit.core.parse import parse_concept
 from okf_kit.core.search import build_index, search
@@ -33,23 +35,58 @@ class ConceptNotFound(KeyError):
         super().__init__(f"concept not found: {cid}{hint}")
 
 
+def concept_facets(concept: Concept, now: dt.datetime) -> Facets:
+    """Currency of one parsed concept; an unparseable frontmatter is ``invalid``."""
+    if concept.frontmatter_error is not None:
+        return Facets("invalid", "frontmatter-error", False, False, None)
+    return evaluate(concept.frontmatter, now)
+
+
+def withheld_notice(cid: str, concept: Concept, facets: Facets) -> str:
+    """Stub returned instead of a non-current body; never presented as current."""
+    lines = [
+        f"<!-- okf currency: {facets.state} (withheld); pass include_history=true for the historical body -->",
+        f"# {cid}",
+        "",
+        f"state: {facets.state}",
+        f"reason: {facets.reason or 'none'}",
+    ]
+    successor = concept.frontmatter.get("superseded_by") if concept.frontmatter_error is None else None
+    if successor:
+        lines.append(f"successor: {successor}")
+    return "\n".join(lines) + "\n"
+
+
 def read_concept(
     root: Path,
     cid: str,
     depth: int = 0,
     token_budget: int = 8000,
     direction: str = "both",
+    *,
+    include_history: bool = False,
+    now: dt.datetime | None = None,
 ) -> str:
     """Read one concept, or a depth-N neighborhood as concatenated Markdown.
 
     ``depth=0`` returns the raw file content. ``depth>0`` returns the seed
     (always in full) plus its N-hop neighbors in BFS order, each under a
     ``# <cid> (depth k)`` header, truncated to ``token_budget`` with a marker.
+
+    Unless ``include_history`` is true, a non-current seed returns a
+    withheld notice with its state and successor, and non-current neighbors
+    are omitted.
     """
     root = Path(root).resolve()
     seed_path = resolve_cid_path(root, cid)
     if seed_path is None:
         raise ConceptNotFound(cid, _suggest(root, cid))
+    clock = now if now is not None else utc_now()
+    if not include_history:
+        seed = parse_concept(seed_path, root)
+        facets = concept_facets(seed, clock)
+        if not facets.is_current:
+            return withheld_notice(cid, seed, facets)
     if depth <= 0:
         return seed_path.read_text(encoding="utf-8")
 
@@ -81,6 +118,8 @@ def read_concept(
         for nb in levels[level_idx]:
             neighbor_concept = by_cid.get(nb)
             if neighbor_concept is None:
+                continue
+            if not include_history and not concept_facets(neighbor_concept, clock).is_current:
                 continue
             block = (
                 f"# {nb} (depth {level_idx})\n\n"

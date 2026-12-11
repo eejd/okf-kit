@@ -192,6 +192,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("bundle")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=0)
+    p_serve.add_argument(
+        "--governance-registry",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="governance registry (repositories.json) to enable /governance/repositories views",
+    )
 
     p_agent = sub.add_parser("agent", help="Install OKF agent assets.")
     agent_sub = p_agent.add_subparsers(dest="agent_command", required=True)
@@ -370,7 +377,12 @@ def _cmd_code_index(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     from okf_kit.web.server import serve as serve_web
 
-    serve_web(Path(args.bundle), host=args.host, port=args.port)
+    serve_web(
+        Path(args.bundle),
+        host=args.host,
+        port=args.port,
+        governance_registry=args.governance_registry,
+    )
     return 0
 
 

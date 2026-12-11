@@ -16,7 +16,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from okf_kit.core import context as context_mod
 from okf_kit.core.availability import BundleUnavailableError, unavailable_reason
+from okf_kit.core.currency import utc_now
+from okf_kit import governance_view
 from okf_kit.core.links import (
     build_adjacency,
     build_backlinks,
@@ -48,15 +51,21 @@ def _not_found() -> Response:
     return Response(404, "application/json", b'{"error":"not found"}')
 
 
-def route(method: str, path: str, bundle_root: Path) -> Response:
+def route(
+    method: str,
+    path: str,
+    bundle_root: Path,
+    *,
+    governance_store: Any | None = None,
+) -> Response:
     """Pure router: map a (method, path) to a Response. Tested without sockets."""
     try:
-        return _route(method, path, bundle_root)
+        return _route(method, path, bundle_root, governance_store)
     except BundleUnavailableError as exc:
         return Response(503, "application/json", json.dumps({"error": f"bundle is unavailable: {exc}"}).encode())
 
 
-def _route(method: str, path: str, bundle_root: Path) -> Response:
+def _route(method: str, path: str, bundle_root: Path, governance_store: Any | None) -> Response:
     """Pure router: map a (method, path) to a Response. Tested without sockets."""
     if method != "GET":
         return Response(405, "application/json", b'{"error":"method not allowed"}')
@@ -64,6 +73,21 @@ def _route(method: str, path: str, bundle_root: Path) -> Response:
     seg = parsed.path
     qs = parse_qs(parsed.query)
     root = Path(bundle_root).resolve()
+    history = qs.get("history", [""])[0] in {"1", "true"}
+
+    if seg == governance_view.INDEX_PATH or seg.startswith(governance_view.INDEX_PATH + "/"):
+        if governance_store is None:
+            return _not_found()
+        if seg == governance_view.INDEX_PATH:
+            status, html = governance_view.index_response(governance_store, history=history)
+        else:
+            parts = seg[len(governance_view.INDEX_PATH) + 1 :].split("/")
+            if len(parts) != 2:
+                return _not_found()
+            status, html = governance_view.repository_response(
+                governance_store, f"{unquote(parts[0])}/{unquote(parts[1])}", history=history
+            )
+        return Response(status, "text/html; charset=utf-8", html.encode("utf-8"))
 
     if seg.startswith("/api/"):
         reason = unavailable_reason(root)
@@ -80,7 +104,9 @@ def _route(method: str, path: str, bundle_root: Path) -> Response:
     if seg.startswith("/api/backlinks/"):
         return _json(_backlinks(root, unquote(seg[len("/api/backlinks/") :])))
     if seg.startswith("/api/concepts/"):
-        return _api_concept(root, unquote(seg[len("/api/concepts/") :]), _int(qs, "depth", 0))
+        return _api_concept(
+            root, unquote(seg[len("/api/concepts/") :]), _int(qs, "depth", 0), history=history
+        )
     return _static(path)
 
 
@@ -123,16 +149,30 @@ def _api_graph(root: Path) -> Response:
 def _api_search(root: Path, qs: dict[str, list[str]]) -> Response:
     q = qs.get("q", [""])[0] if qs.get("q") else ""
     limit = _int(qs, "limit", 20)
+    history = qs.get("history", [""])[0] in {"1", "true"}
     hits = run_search(build_index(root), q, type=qs.get("type"), tag=qs.get("tag"), limit=limit)
+    if not history:
+        now = utc_now()
+        current = {
+            c.cid
+            for c in (parse_concept(md, root) for md in iter_concept_files(root))
+            if c.reserved is None and context_mod.concept_facets(c, now).is_current
+        }
+        hits = [h for h in hits if h.cid in current]
     return _json([_hit_dict(h) for h in hits])
 
 
-def _api_concept(root: Path, cid: str, depth: int) -> Response:
+def _api_concept(root: Path, cid: str, depth: int, *, history: bool = False) -> Response:
     del depth  # reserved for v2 neighborhood view; reader uses a single concept
     path = resolve_cid_path(root, cid)
     if path is None:
         return _not_found()
     concept = parse_concept(path, root)
+    facets = context_mod.concept_facets(concept, utc_now())
+    body = concept.body
+    withheld = not facets.is_current and not history
+    if withheld:
+        body = context_mod.withheld_notice(concept.cid, concept, facets)
     all_concepts = [parse_concept(md, root) for md in iter_concept_files(root)]
     adjacency = build_adjacency(root, all_concepts)
     backlinks = build_backlinks(adjacency)
@@ -142,7 +182,9 @@ def _api_concept(root: Path, cid: str, depth: int) -> Response:
             "path": str(path.relative_to(root)),
             "frontmatter": concept.frontmatter,
             "frontmatter_error": concept.frontmatter_error,
-            "body": concept.body,
+            "currency": facets.as_currency(),
+            "withheld": withheld,
+            "body": body,
             "outgoing": adjacency.get(cid, []),
             "backlinks": backlinks.get(cid, []),
         }
@@ -191,13 +233,13 @@ def _serve_file(path: Path) -> Response:
     return Response(200, ctype, path.read_bytes())
 
 
-def make_handler(bundle_root: Path) -> type[BaseHTTPRequestHandler]:
+def make_handler(bundle_root: Path, governance_store: Any | None = None) -> type[BaseHTTPRequestHandler]:
     """Build a request-handler class bound to ``bundle_root``."""
     root = Path(bundle_root).resolve()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            resp = route("GET", self.path, root)
+            resp = route("GET", self.path, root, governance_store=governance_store)
             self.send_response(resp.status)
             self.send_header("Content-Type", resp.content_type)
             self.send_header("Content-Length", str(len(resp.body)))
@@ -210,10 +252,26 @@ def make_handler(bundle_root: Path) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(bundle: Path, host: str = "127.0.0.1", port: int = 0) -> int:
-    """Start the web server (blocks until interrupted). Returns the bound port."""
+def serve(
+    bundle: Path,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    governance_registry: Path | None = None,
+) -> int:
+    """Start the web server (blocks until interrupted). Returns the bound port.
+
+    With ``governance_registry`` the served bundle is registered under its directory
+    name and the ``/governance/repositories`` views are enabled; bindings that point at
+    other bundles are reported as unavailable members.
+    """
     root = Path(bundle).resolve()
-    httpd = ThreadingHTTPServer((host, port), make_handler(root))
+    store = None
+    if governance_registry is not None:
+        from okf_kit.mcp import BundleRegistry
+
+        store = BundleRegistry({root.name: root}, governance_registry=governance_registry).governance_store()
+        store.model()  # eager validation: an invalid registry fails startup
+    httpd = ThreadingHTTPServer((host, port), make_handler(root, store))
     actual_port = httpd.server_address[1]
     print(f"okf serve: '{root.name}' at http://{host}:{actual_port}  (Ctrl-C to stop)")
     try:

@@ -19,7 +19,7 @@ Full-text discovery. Ranked hits (exact title > frontmatter > body) with a snipp
 - **MCP:** `search(bundle, query, type[]?, tag[]?, metadata?, limit?, cursor?, response_version='v1', include_history=false) -> {schema_version,results,total,next_cursor,non_current_hidden}`
 
 <!-- desc:start -->
-Discover OKF concepts without loading full bodies. Searches title, description, body, tags, and type, then returns ranked hits with cid/title/type/snippet/score. Use this before read_concept when you do not already know the concept id, and narrow with type[], tag[], or exact metadata facets when the bundle is large. Returns a page with schema_version, results, total, non_current_hidden, and an opaque next_cursor bound to the query, filters, bundle revision, and history view. Hits whose currency is not current (superseded, withdrawn, historical, expired, in-progress, invalid) are hidden by default and counted in non_current_hidden; set include_history=true to return them. Set response_version='legacy' while migrating pre-0.3 list clients. Empty query lists concepts after filters. Example: search(bundle='analytics', query='customer churn', type=['Metric','Table']).
+Discover OKF concepts without loading full bodies. Searches title, description, body, tags, and type, then returns ranked hits with cid/title/type/snippet/score. Use this before read_concept when you do not already know the concept id, and narrow with type[], tag[], or exact metadata facets when the bundle is large. Returns a page with schema_version, results, total, non_current_hidden, and an opaque next_cursor bound to the query, filters, bundle revision, and history view. Hits whose currency is not current (superseded, withdrawn, historical, expired, in-progress, invalid) are hidden by default and counted in non_current_hidden; set include_history=true to return them. Set response_version='legacy' while migrating pre-0.3 list clients; legacy results are NON-GOVERNING: they are not currency-filtered and must not be used to resolve governing knowledge. Empty query lists concepts after filters. Example: search(bundle='analytics', query='customer churn', type=['Metric','Table']).
 <!-- desc:end -->
 
 The v1 response is exactly
@@ -56,6 +56,18 @@ Traverse graph edges without loading concept bodies. Returns typed incoming, out
 <!-- desc:end -->
 
 `incomplete` is `false` and `unavailable_members` is `[]` when every registered member was scanned. Otherwise `unavailable_members` lists `{bundle, reason}` for each skipped member, and edges that target those members are absent. The requested `bundle` itself must be available, or the call errors.
+
+## governing_set
+
+**MCP:** `governing_set(repository, paths?, languages?, tasks?, cursor?, limit?, include_history=false)`
+
+Resolve the governing set for one canonical repository (owner/name). Returns schema_version, repository, revision, mode (startup without paths, query with paths), items sorted by canonical URI with id, summary, scope, class, currency, trust, digest and source, total, next_cursor bound to revision and query, conditional_total, conflicts and unavailable_members. Only current items are returned unless include_history=true. Unknown or ambiguous repositories, invalid selectors and an unavailable registry are errors.
+
+## read_governing_source
+
+**MCP:** `read_governing_source(repository, concept_id)`
+
+Return the original upstream bytes for a registered upstream-owned governing pointer, with upstream repository, commit, digest and capture time. Only registered pointers are readable; arbitrary paths, URLs, symlinks and digest mismatches fail explicitly.
 
 ## validate
 

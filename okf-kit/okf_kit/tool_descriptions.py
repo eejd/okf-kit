@@ -9,7 +9,7 @@ SEARCH_DESC = (
     "the query, filters, bundle revision, and history view. Hits whose currency is not current "
     "(superseded, withdrawn, historical, expired, in-progress, invalid) are hidden by default "
     "and counted in non_current_hidden; set include_history=true to return them. Set "
-    "response_version='legacy' while migrating pre-0.3 list clients. "
+    "response_version='legacy' while migrating pre-0.3 list clients; legacy results are NON-GOVERNING: they are not currency-filtered and must not be used to resolve governing knowledge. "
     "Empty query lists concepts after filters. "
     "Example: search(bundle='analytics', query='customer churn', type=['Metric','Table'])."
 )
@@ -91,4 +91,19 @@ SYNC_STATUS_DESC = (
     "deprecated sha alias, upstream_ref/upstream_sha, reconciliation, branch, detached, and "
     "dirty; unavailable Git values are null. Reconciliation is in-sync, ahead, behind, "
     "diverged, or unknown. Returns tracked=false with no Git-only keys outside a repository."
+)
+
+GOVERNING_SET_DESC = (
+    "Resolve the governing set for one canonical repository (owner/name). Returns "
+    "schema_version, repository, revision, mode (startup without paths, query with paths), "
+    "items sorted by canonical URI with id, summary, scope, class, currency, trust, digest and "
+    "source, total, next_cursor bound to revision and query, conditional_total, conflicts and "
+    "unavailable_members. Only current items are returned unless include_history=true. "
+    "Unknown or ambiguous repositories, invalid selectors and an unavailable registry are errors."
+)
+
+READ_GOVERNING_SOURCE_DESC = (
+    "Return the original upstream bytes for a registered upstream-owned governing pointer, with "
+    "upstream repository, commit, digest and capture time. Only registered pointers are readable; "
+    "arbitrary paths, URLs, symlinks and digest mismatches fail explicitly."
 )

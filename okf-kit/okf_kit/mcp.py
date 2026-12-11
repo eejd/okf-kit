@@ -35,6 +35,7 @@ concept-read locality, bundle growth) and let that data decide. See
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sys
@@ -53,6 +54,8 @@ from pydantic import Field
 
 from okf_kit import tool_descriptions
 from okf_kit.core import context as context_mod
+from okf_kit.core import governance as governance_mod
+from okf_kit import governance_view
 from okf_kit.core.availability import BundleUnavailableError, require_available, unavailable_reason
 from okf_kit.core.currency import utc_now
 from okf_kit.core.gitio import GitWriter
@@ -103,6 +106,8 @@ _INIT_DESC = tool_descriptions.INIT_DESC
 _LIST_BUNDLES_DESC = tool_descriptions.LIST_BUNDLES_DESC
 _READ_DESC = tool_descriptions.READ_DESC
 _SEARCH_DESC = tool_descriptions.SEARCH_DESC
+_GOVERNING_SET_DESC = tool_descriptions.GOVERNING_SET_DESC
+_READ_GOVERNING_SOURCE_DESC = tool_descriptions.READ_GOVERNING_SOURCE_DESC
 _SYNC_STATUS_DESC = tool_descriptions.SYNC_STATUS_DESC
 _VALIDATE_DESC = tool_descriptions.VALIDATE_DESC
 
@@ -371,7 +376,12 @@ class BundleRegistry:
     silently discarded the earlier entry before the registry ever saw it.
     """
 
-    def __init__(self, bundles: dict[str, Any] | list[tuple[str, Any]]) -> None:
+    def __init__(
+        self,
+        bundles: dict[str, Any] | list[tuple[str, Any]],
+        *,
+        governance_registry: Path | None = None,
+    ) -> None:
         # dict inputs can never trigger the duplicate check below — dict keys
         # are unique by construction, so any duplicate was already silently
         # resolved (last write wins) before this constructor ever sees it.
@@ -388,6 +398,43 @@ class BundleRegistry:
                 )
             resolved[name] = Path(path).resolve()
         self._bundles: dict[str, Path] = resolved
+        self._governance_path = Path(governance_registry) if governance_registry is not None else None
+        self._governance: governance_mod.GovernanceStore | None = None
+
+    def governance_store(self) -> governance_mod.GovernanceStore:
+        """The governing-set resolver; raises ``registry-unavailable`` when unconfigured."""
+        if self._governance_path is None:
+            raise governance_mod.GovernanceError(
+                "registry-unavailable", "no governance registry is configured"
+            )
+        if self._governance is None:
+            self._governance = governance_mod.GovernanceStore(
+                self._governance_path,
+                locate=self._locate_member,
+                load=self._load_member,
+                root_of=self._root_or_none,
+            )
+        return self._governance
+
+    def _root_or_none(self, name: str) -> Path | None:
+        try:
+            return self.get(name)
+        except (KeyError, BundleUnavailableError):
+            return None
+
+    def _locate_member(self, bundle: str, cid: str) -> Path | None:
+        root = self._root_or_none(bundle)
+        return None if root is None else resolve_cid_path(root, cid)
+
+    def _load_member(self, bundle: str, cid: str) -> governance_mod.Member | None:
+        root = self._root_or_none(bundle)
+        path = None if root is None else resolve_cid_path(root, cid)
+        if path is None:
+            return None
+        raw = path.read_bytes()
+        concept = parse_concept(path, root)
+        frontmatter = None if concept.frontmatter_error else concept.frontmatter
+        return governance_mod.Member(frontmatter, hashlib.sha256(raw).hexdigest())
 
     def get(self, name: str) -> Path:
         """Return the root of a bundle that is usable now; raises if unknown or unavailable."""
@@ -501,12 +548,21 @@ def tool_read_concept(
     depth: Depth = 0,
     token_budget: TokenBudget = 8000,
     direction: Direction = "both",
+    *,
+    include_history: bool = False,
+    clock: Callable[[], datetime] = utc_now,
 ) -> str:
     started_at = time.monotonic()
     ok = False
     try:
         result = context_mod.read_concept(
-            reg.get(bundle), concept_id, depth=depth, token_budget=token_budget, direction=direction
+            reg.get(bundle),
+            concept_id,
+            depth=depth,
+            token_budget=token_budget,
+            direction=direction,
+            include_history=include_history,
+            now=clock(),
         )
         ok = True
         return result
@@ -516,14 +572,83 @@ def tool_read_concept(
         )
 
 
+def _peer_is_current(
+    edge: GraphEdge,
+    bundle: BundleName,
+    concept_id: ConceptId,
+    index: dict[tuple[str, str], Any],
+    now: datetime,
+) -> bool:
+    if edge.source_bundle == bundle and edge.source_cid == concept_id:
+        peer = index.get((edge.target_bundle, edge.target_cid))
+    else:
+        peer = index.get((edge.source_bundle, edge.source_cid))
+    return peer is not None and context_mod.concept_facets(peer, now).is_current
+
+
+def tool_governing_set(
+    reg: BundleRegistry,
+    repository: str,
+    paths: list[str] | None = None,
+    languages: list[str] | None = None,
+    tasks: list[str] | None = None,
+    cursor: str | None = None,
+    limit: int = 15,
+    *,
+    include_history: bool = False,
+    clock: Callable[[], datetime] = utc_now,
+) -> dict[str, Any]:
+    """Resolve the governing set for one canonical repository (see ``governance``)."""
+    started_at = time.monotonic()
+    ok = False
+    try:
+        result = reg.governance_store().governing_set(
+            repository,
+            paths=paths,
+            languages=languages,
+            tasks=tasks,
+            cursor=cursor,
+            limit=limit,
+            include_history=include_history,
+            now=clock(),
+        )
+        ok = True
+        return result
+    finally:
+        _log_tool_call("governing_set", started_at, ok, repository=repository)
+
+
+def tool_read_governing_source(
+    reg: BundleRegistry, repository: str, concept_id: ConceptId
+) -> dict[str, Any]:
+    """Return the pinned upstream bytes for a registered upstream-owned pointer."""
+    started_at = time.monotonic()
+    ok = False
+    try:
+        result = reg.governance_store().read_source(repository, concept_id)
+        ok = True
+        return result
+    finally:
+        _log_tool_call(
+            "read_governing_source", started_at, ok, repository=repository, concept_id=concept_id
+        )
+
+
 def tool_graph_links(
     reg: BundleRegistry,
     bundle: BundleName,
     concept_id: ConceptId,
     direction: Direction = "both",
     relation: RelationFilter = None,
+    *,
+    include_history: bool = False,
+    clock: Callable[[], datetime] = utc_now,
 ) -> dict[str, Any]:
-    """Return typed graph edges touching one concept across registered bundles."""
+    """Return typed graph edges touching one concept across registered bundles.
+
+    Unless ``include_history`` is true, a non-current seed yields no edges
+    (``withheld``), and edges whose other endpoint is non-current are dropped.
+    """
     started_at = time.monotonic()
     ok = False
     selected: set[GraphEdge] = set()
@@ -566,6 +691,15 @@ def tool_graph_links(
                     )
                     if touches and (allowed is None or edge.relation in allowed):
                         selected.add(edge)
+        now = clock()
+        index = {(b, c.cid): c for b, cs in scans.items() for c in cs}
+        seed = index.get((bundle, concept_id))
+        seed_facets = context_mod.concept_facets(seed, now) if seed is not None else None
+        withheld = seed_facets is not None and not seed_facets.is_current and not include_history
+        if withheld:
+            selected.clear()
+        elif not include_history:
+            selected = {e for e in selected if _peer_is_current(e, bundle, concept_id, index, now)}
         edges = [edge.to_dict() for edge in sorted(selected)]
         ok = True
         return {
@@ -575,6 +709,8 @@ def tool_graph_links(
             "edges": edges,
             "incomplete": bool(unavailable),
             "unavailable_members": unavailable,
+            "seed_currency": seed_facets.as_currency() if seed_facets is not None else None,
+            "withheld": withheld,
         }
     finally:
         _log_tool_call(
@@ -924,6 +1060,7 @@ def make_server(
     sync_revalidate: float = DEFAULT_REVALIDATE_SECONDS,
     refresh_route: bool = True,
     clock: Callable[[], datetime] = utc_now,
+    governance_registry: Path | None = None,
 ) -> FastMCP:
     """Build a FastMCP server with tools + per-concept ``okf://`` resources.
 
@@ -982,7 +1119,10 @@ def make_server(
             "draft write mode requires a preview destination distinct from "
             f"main and upstream stable branch {stable_branch!r}"
         )
-    reg = BundleRegistry(bundles)
+    reg = BundleRegistry(bundles, governance_registry=governance_registry)
+    if governance_registry is not None:
+        # Eager validation: a configured but missing or invalid registry fails startup.
+        reg.governance_store().model()
     git = GitBackend(reg)
     write_git = git if write_mode == "draft" else None
 
@@ -1095,9 +1235,19 @@ def make_server(
         depth: Depth = 0,
         token_budget: TokenBudget = 8000,
         direction: Direction = "both",
+        include_history: IncludeHistory = False,
     ) -> str:
         _revalidate(bundle)
-        return tool_read_concept(reg, bundle, concept_id, depth, token_budget, direction)
+        return tool_read_concept(
+            reg,
+            bundle,
+            concept_id,
+            depth,
+            token_budget,
+            direction,
+            include_history=include_history,
+            clock=clock,
+        )
 
     @server.tool(
         name="graph_links",
@@ -1110,12 +1260,63 @@ def make_server(
         concept_id: ConceptId,
         direction: Direction = "both",
         relation: RelationFilter = None,
+        include_history: IncludeHistory = False,
     ) -> dict[str, Any]:
         # Traverses every registered bundle (tool_graph_links walks reg.names()),
         # not only the seed bundle, so every one needs to be current.
         for _b in reg.names():
             _revalidate(_b)
-        return tool_graph_links(reg, bundle, concept_id, direction, relation)
+        return tool_graph_links(
+            reg,
+            bundle,
+            concept_id,
+            direction,
+            relation,
+            include_history=include_history,
+            clock=clock,
+        )
+
+    if governance_registry is not None:
+
+        @server.tool(
+            name="governing_set",
+            title="Governing set for a repository",
+            description=_GOVERNING_SET_DESC + lane_suffix,
+            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        )
+        def _governing_set(
+            repository: str,
+            paths: list[str] | None = None,
+            languages: list[str] | None = None,
+            tasks: list[str] | None = None,
+            cursor: str | None = None,
+            limit: int = 15,
+            include_history: IncludeHistory = False,
+        ) -> dict[str, Any]:
+            for _b in reg.names():
+                _revalidate(_b)
+            return tool_governing_set(
+                reg,
+                repository,
+                paths,
+                languages,
+                tasks,
+                cursor,
+                limit,
+                include_history=include_history,
+                clock=clock,
+            )
+
+        @server.tool(
+            name="read_governing_source",
+            title="Read pinned upstream source",
+            description=_READ_GOVERNING_SOURCE_DESC + lane_suffix,
+            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        )
+        def _read_governing_source(repository: str, concept_id: ConceptId) -> dict[str, Any]:
+            for _b in reg.names():
+                _revalidate(_b)
+            return tool_read_governing_source(reg, repository, concept_id)
 
     @server.tool(
         name="validate",
@@ -1227,6 +1428,8 @@ def make_server(
     )
     if refresh_route:
         _register_refresh_route(server, reg, git, sync_coordinator, sync_config)
+    if governance_registry is not None:
+        _register_governance_routes(server, reg)
     _register_resources(server, reg)
     return server
 
@@ -1242,6 +1445,39 @@ class _SyncConfig:
     branch: str
     lane: str
     preserve_ref_globs: tuple[str, ...]
+
+
+def _register_governance_routes(server: FastMCP, reg: BundleRegistry) -> None:
+    """Serve the read-only governing-set views on the MCP HTTP process."""
+    from starlette.concurrency import run_in_threadpool
+    from starlette.requests import Request
+    from starlette.responses import HTMLResponse
+
+    def _history(request: Request) -> bool:
+        return request.query_params.get("history") in {"1", "true"}
+
+    async def _index(request: Request) -> HTMLResponse:
+        status, body = await run_in_threadpool(
+            governance_view.index_response, reg.governance_store(), history=_history(request)
+        )
+        return HTMLResponse(body, status_code=status)
+
+    async def _repository(request: Request) -> HTMLResponse:
+        repo = f"{request.path_params['owner']}/{request.path_params['name']}"
+        status, body = await run_in_threadpool(
+            governance_view.repository_response,
+            reg.governance_store(),
+            repo,
+            history=_history(request),
+        )
+        return HTMLResponse(body, status_code=status)
+
+    server.custom_route(governance_view.INDEX_PATH, methods=["GET"], name="governance_index")(_index)
+    server.custom_route(
+        f"{governance_view.INDEX_PATH}/{{owner}}/{{name}}",
+        methods=["GET"],
+        name="governance_repository",
+    )(_repository)
 
 
 def _register_refresh_route(
@@ -1327,6 +1563,7 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
 
     async def _list() -> list[MCPResource]:
         resources: list[MCPResource] = []
+        now = utc_now()
         for name in reg.names():
             try:
                 root = reg.get(name)
@@ -1336,6 +1573,8 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
                 continue
             for concept in files:
                 if concept.reserved is not None:
+                    continue
+                if not context_mod.concept_facets(concept, now).is_current:
                     continue
                 cid = concept.cid
                 title_value = concept.frontmatter.get("title")
@@ -1364,9 +1603,15 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
         path = resolve_cid_path(root, cid)
         if path is None:
             raise ValueError(f"unknown concept resource: {text!r}")
+        concept = parse_concept(path, root)
+        if context_mod.concept_facets(concept, utc_now()).is_current:
+            text = path.read_text(encoding="utf-8")
+        else:
+            # Withheld: the state/successor notice, never the superseded body.
+            text = context_mod.read_concept(root, cid)
         return [
             ReadResourceContents(
-                content=path.read_text(encoding="utf-8"), mime_type="text/markdown"
+                content=text, mime_type="text/markdown"
             )
         ]
 
@@ -1540,6 +1785,13 @@ def main(argv: list[str] | None = None) -> int:
             "reference-transaction hook can POST there for an immediate sync."
         ),
     )
+    parser.add_argument(
+        "--governance-registry",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="central governance registry (repositories.json); enables governing_set and /governance views",
+    )
     args = parser.parse_args(argv)
     transport: str = _TRANSPORT_ALIASES.get(args.transport, args.transport)
     bundles = [_parse_bundle_arg(b) for b in args.bundles]
@@ -1562,6 +1814,7 @@ def main(argv: list[str] | None = None) -> int:
         sync_branch=args.sync_branch,
         sync_revalidate=args.sync_revalidate,
         refresh_route=args.refresh_route,
+        governance_registry=args.governance_registry,
     )
     server.run(transport=transport)  # type: ignore[arg-type]
     return 0
