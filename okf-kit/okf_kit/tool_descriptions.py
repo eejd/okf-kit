@@ -5,8 +5,11 @@ SEARCH_DESC = (
     "tags, and type, then returns ranked hits with cid/title/type/snippet/score. Use this "
     "before read_concept when you do not already know the concept id, and narrow with "
     "type[], tag[], or exact metadata facets when the bundle is large. Returns a page with "
-    "schema_version, results, total, and an opaque next_cursor bound to the query, filters, "
-    "and bundle revision. Set response_version='legacy' while migrating pre-0.3 list clients. "
+    "schema_version, results, total, non_current_hidden, and an opaque next_cursor bound to "
+    "the query, filters, bundle revision, and history view. Hits whose currency is not current "
+    "(superseded, withdrawn, historical, expired, in-progress, invalid) are hidden by default "
+    "and counted in non_current_hidden; set include_history=true to return them. Set "
+    "response_version='legacy' while migrating pre-0.3 list clients; legacy results are NON-GOVERNING: they are not currency-filtered and must not be used to resolve governing knowledge. "
     "Empty query lists concepts after filters. "
     "Example: search(bundle='analytics', query='customer churn', type=['Metric','Table'])."
 )
@@ -21,7 +24,7 @@ READ_DESC = (
 )
 
 VALIDATE_DESC = (
-    "Validate an OKF bundle against v0.2 conformance (SPEC §11). Returns "
+    "Validate an OKF bundle against v0.3 conformance (SPEC §11). Returns "
     "{conformant, publishable, profile, errors, publication_errors, warnings, info}. Generic OKF "
     "conformance stays permissive; an optional server publication profile adds publishability "
     "checks without changing conformance. Errors such as missing frontmatter, invalid "
@@ -36,7 +39,9 @@ GRAPH_DESC = (
     "or bidirectional edges for one concept, including cross-bundle okf:// relations when the "
     "target bundle, including a multi-level bundle id, is registered. Filter by relation when "
     "only governs, implements, depends-on, evidence-for, supersedes, related, or ordinary "
-    "Markdown links matter."
+    "Markdown links matter. Other registered members that are unavailable are skipped and "
+    "reported in unavailable_members with incomplete=true; the requested bundle itself must be "
+    "available or the call errors."
 )
 
 CREATE_DESC = (
@@ -52,11 +57,12 @@ CREATE_DESC = (
     "as [Users](/tables/users.md); do not create placeholders or generic filler. Returns the "
     "created cid and path; rejects thin bodies, invalid ids, path escapes, and existing files. "
     "When the server enforces the hive publication profile, governed types (ADR, Decision, Plan, "
-    "Architecture, Contract, Runbook, Epic) must pass governance in `extra`; subject_id, "
-    "owner_repo, authority, implementation, applicability and hive are optional but validated "
-    "when supplied, and the result's `warnings` names the recommended ones you omitted "
-    "(subject_id, owner_repo, authority; a successor "
-    "should reuse the subject_id of the concept it supersedes). origin is assigned when a human "
+    "Architecture, Contract, Runbook, Epic) must pass x-hive-governance in `extra`; "
+    "x-hive-subject-id, x-hive-owner-repo, x-hive-authority, x-hive-implementation, "
+    "x-hive-applicability and x-hive-hive are optional but validated when supplied, and the "
+    "result's `warnings` names the recommended ones you omitted (x-hive-subject-id, "
+    "x-hive-owner-repo, x-hive-authority; a successor should reuse the x-hive-subject-id of the "
+    "concept it supersedes). x-hive-origin is assigned when a human "
     "accepts the draft and must not be supplied. Every invalid field is reported in one error and "
     "nothing is written."
 )
@@ -85,4 +91,19 @@ SYNC_STATUS_DESC = (
     "deprecated sha alias, upstream_ref/upstream_sha, reconciliation, branch, detached, and "
     "dirty; unavailable Git values are null. Reconciliation is in-sync, ahead, behind, "
     "diverged, or unknown. Returns tracked=false with no Git-only keys outside a repository."
+)
+
+GOVERNING_SET_DESC = (
+    "Resolve the governing set for one canonical repository (owner/name). Returns "
+    "schema_version, repository, revision, mode (startup without paths, query with paths), "
+    "items sorted by canonical URI with id, summary, scope, class, currency, trust, digest and "
+    "source, total, next_cursor bound to revision and query, conditional_total, conflicts and "
+    "unavailable_members. Only current items are returned unless include_history=true. "
+    "Unknown or ambiguous repositories, invalid selectors and an unavailable registry are errors."
+)
+
+READ_GOVERNING_SOURCE_DESC = (
+    "Return the original upstream bytes for a registered upstream-owned governing pointer, with "
+    "upstream repository, commit, digest and capture time. Only registered pointers are readable; "
+    "arbitrary paths, URLs, symlinks and digest mismatches fail explicitly."
 )

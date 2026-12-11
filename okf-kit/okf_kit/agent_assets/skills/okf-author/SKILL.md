@@ -1,6 +1,6 @@
 ---
 name: okf-author
-description: "Use when creating, updating, or extending an OKF (Open Knowledge Format) knowledge bundle, including implementation wikis for code repositories. Create concepts with YAML frontmatter, deep evidence-backed Markdown bodies, cross-link concepts, validate OKF v0.1 conformance, and regenerate index.md via the okf CLI."
+description: "Use when creating, updating, or extending an OKF (Open Knowledge Format) knowledge bundle, including implementation wikis for code repositories. Create concepts with YAML frontmatter, deep evidence-backed Markdown bodies, cross-link concepts, validate OKF v0.3 conformance, and regenerate index.md via the okf CLI."
 ---
 
 # okf-author

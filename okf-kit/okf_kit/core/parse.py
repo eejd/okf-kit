@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from okf_kit.core.availability import BundleUnavailableError
 from okf_kit.core.model import Concept
 
 _DELIMITER = "---"
@@ -98,7 +99,10 @@ def parse_concept(path: Path, root: Path) -> Concept:
             frontmatter_error=f"file too large: {size} bytes (limit {_MAX_CONCEPT_BYTES})",
         )
 
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise BundleUnavailableError("unreadable file") from exc
     result = split_frontmatter(text)
     return Concept(
         cid=cid,

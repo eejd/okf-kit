@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import datetime as dt
 import hashlib
 import json
 import math
@@ -38,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from okf_kit.core.currency import evaluate
 from okf_kit.core.links import iter_concept_files
 from okf_kit.core.parse import parse_concept
 
@@ -318,6 +320,53 @@ def search(
     return hits[:limit]
 
 
+@dataclass
+class SearchPage:
+    """One cursor page plus visibility counts; ``currency`` maps returned cids to facets."""
+
+    hits: list[Hit]
+    total: int
+    next_cursor: str | None
+    hidden: int = 0
+    currency: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def search_page_detail(
+    index: Index,
+    q: str,
+    *,
+    type: list[str] | None = None,
+    tag: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+    limit: int = 20,
+    cursor: str | None = None,
+    exclude: frozenset[str] | None = None,
+    view: str = "",
+) -> SearchPage:
+    """Return one stable cursor page over the visible hits.
+
+    ``exclude`` removes matching concepts before counting and paging; ``hidden``
+    counts the matches removed this way. ``view`` and the excluded set are bound
+    into the cursor signature, so a cursor cannot be replayed under another
+    visibility view.
+    """
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    signature = _search_signature(index, q, type, tag, metadata, exclude, view)
+    offset = _decode_cursor(cursor, signature)
+    matched = search(index, q, type=type, tag=tag, metadata=metadata, limit=len(index.docs))
+    visible = [h for h in matched if not exclude or h.cid not in exclude]
+    page = visible[offset:offset + limit]
+    next_offset = offset + len(page)
+    next_cursor = _encode_cursor(next_offset, signature) if next_offset < len(visible) else None
+    return SearchPage(
+        hits=page,
+        total=len(visible),
+        next_cursor=next_cursor,
+        hidden=len(matched) - len(visible),
+    )
+
+
 def search_page(
     index: Index,
     q: str,
@@ -333,17 +382,46 @@ def search_page(
     Cursors are opaque base64-encoded offsets. Ranking and cid tie-breaking are
     deterministic, so a cursor can be replayed against an unchanged bundle.
     """
-    if limit < 1:
-        raise ValueError("limit must be at least 1")
-    signature = _search_signature(index, q, type, tag, metadata)
-    offset = _decode_cursor(cursor, signature)
-    all_hits = search(index, q, type=type, tag=tag, metadata=metadata, limit=len(index.docs))
-    page = all_hits[offset:offset + limit]
-    next_offset = offset + len(page)
-    next_cursor = (
-        _encode_cursor(next_offset, signature) if next_offset < len(all_hits) else None
+    page = search_page_detail(
+        index, q, type=type, tag=tag, metadata=metadata, limit=limit, cursor=cursor
     )
-    return page, len(all_hits), next_cursor
+    return page.hits, page.total, page.next_cursor
+
+
+def currency_page(
+    index: Index,
+    q: str,
+    *,
+    now: dt.datetime,
+    type: list[str] | None = None,
+    tag: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+    limit: int = 20,
+    cursor: str | None = None,
+    include_history: bool = False,
+) -> SearchPage:
+    """Search with lifecycle currency: non-current concepts are hidden unless ``include_history``.
+
+    Every returned hit carries its currency facets in ``SearchPage.currency``.
+    """
+    facets = {doc.cid: evaluate(doc.metadata, now) for doc in index.docs}
+    exclude = (
+        None if include_history
+        else frozenset(cid for cid, f in facets.items() if not f.is_current)
+    )
+    page = search_page_detail(
+        index,
+        q,
+        type=type,
+        tag=tag,
+        metadata=metadata,
+        limit=limit,
+        cursor=cursor,
+        exclude=exclude,
+        view="history" if include_history else "current",
+    )
+    page.currency = {hit.cid: facets[hit.cid].as_currency() for hit in page.hits}
+    return page
 
 
 def _metadata_matches(actual: Any, expected: Any) -> bool:
@@ -359,6 +437,8 @@ def _search_signature(
     type_filter: list[str] | None,
     tag_filter: list[str] | None,
     metadata: dict[str, Any] | None,
+    exclude: frozenset[str] | None,
+    view: str,
 ) -> str:
     canonical = {
         "revision": index.revision,
@@ -366,6 +446,8 @@ def _search_signature(
         "type": sorted(set(type_filter or [])),
         "tag": sorted(set(tag_filter or [])),
         "metadata": metadata or {},
+        "view": view,
+        "excluded": sorted(exclude or ()),
     }
     return hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
@@ -395,7 +477,9 @@ def _decode_cursor(cursor: str | None, expected_signature: str) -> int:
         if not isinstance(offset, int):
             raise ValueError("invalid search cursor")
         if payload.get("signature") != expected_signature:
-            raise ValueError("search cursor does not match query, filters, or bundle revision")
+            raise ValueError(
+                "search cursor no longer matches (results changed since the cursor was issued); restart the search"
+            )
     except json.JSONDecodeError as exc:
         raise ValueError("invalid search cursor") from exc
     except (binascii.Error, UnicodeError) as exc:

@@ -248,7 +248,9 @@ def test_registry_accepts_dict_form_unchanged(tmp_path: Path):
 def test_tool_list_bundles_reports_registered_names(tmp_path: Path):
     reg = BundleRegistry({"kb": _bundle(tmp_path)})
     listed = tool_list_bundles(reg)
-    assert listed == [{"bundle": "kb", "path": str(reg.get("kb"))}]
+    assert listed == [
+        {"bundle": "kb", "path": str(reg.get("kb")), "available": True, "reason": None}
+    ]
 
 
 def test_parse_bundle_arg_bare_path_uses_basename():
@@ -400,7 +402,7 @@ def test_graph_links_reports_typed_cross_bundle_incoming_and_outgoing(tmp_path: 
     a.mkdir()
     b.mkdir()
     (a / "source.md").write_text(
-        "---\ntype: T\ntitle: Source\ndescription: d\ngoverns: okf://b/concepts/target.md\n---\n[target](okf://b/concepts/target.md)\n",
+        "---\ntype: T\ntitle: Source\ndescription: d\nx-hive-governs: okf://b/concepts/target.md\n---\n[target](okf://b/concepts/target.md)\n",
         encoding="utf-8",
     )
     (b / "target.md").write_text("---\ntype: T\ntitle: Target\ndescription: d\n---\nbody\n", encoding="utf-8")

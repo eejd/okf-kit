@@ -14,6 +14,11 @@ from okf_kit.core.validate import Finding, Report, validate_bundle
 HIVE_PUBLICATION_CONFORMANCE_V2_SHA256 = (
     "6243fb8ca565de66da583275369bdf0254967ebad032c524372ae4c18f907f0f"
 )
+# Byte pin of the v0.3 profile vendored from knowledge-hive main commit
+# 732484aecfb1ef24948c826277c0fdf00c80b49f, schemas/hive-publication-profile.schema.json.
+HIVE_PROFILE_SCHEMA_V3_SHA256 = (
+    "74c4430aa3cd4f98c6a0f8cac3047e6ebb89e2f1d6331ec93b10121ef1a291c6"
+)
 
 
 def _w(root: Path, rel: str, content: str) -> Path:
@@ -47,22 +52,14 @@ def test_hive_profile_separates_conformance_from_publishability(tmp_path):
 def test_hive_profile_schema_copy_matches_canonical_contract():
     schema_path = (
         Path(validate_module.__file__).with_name("schemas")
-        / "hive-publication-profile.v1.schema.json"
+        / "hive-publication-profile.v3.schema.json"
     )
     payload = schema_path.read_bytes()
-    assert hashlib.sha256(payload).hexdigest() == (
-        "f3683a29ee7057b235518d2d3a9c382637454b4e6f01e5d933f2b71dfe849a1d"
-    )
+    assert hashlib.sha256(payload).hexdigest() == HIVE_PROFILE_SCHEMA_V3_SHA256
     assert json.loads(payload) == validate_module._HIVE_PROFILE_SCHEMA
 
 
-def test_hive_profile_shared_conformance_cases(tmp_path):
-    fixture_path = Path(__file__).with_name("fixtures") / "hive-publication-conformance.v2.json"
-    fixture_bytes = fixture_path.read_bytes()
-    assert hashlib.sha256(fixture_bytes).hexdigest() == HIVE_PUBLICATION_CONFORMANCE_V2_SHA256
-    fixture = json.loads(fixture_bytes)
-    assert fixture["schema_version"] == "hive-publication-conformance/v2"
-
+def _assert_hive_profile_cases(tmp_path, fixture):
     for case in fixture["cases"]:
         metadata = copy.deepcopy(fixture["base"])
         removed = case.get("remove", [])
@@ -86,6 +83,31 @@ def test_hive_profile_shared_conformance_cases(tmp_path):
         assert (not local_errors) is case["valid"], case["name"]
         assert report.publishable is False
         assert len(_codes(report.publication_errors, "hive-external-publication-required")) == 1
+
+
+
+
+def test_hive_profile_shared_conformance_cases(tmp_path, monkeypatch):
+    # The frozen v2 fixture uses the bare-key dialect; it is checked against the
+    # legacy v1 schema explicitly (test-only) rather than through a live fallback.
+    legacy_schema = Path(__file__).with_name("fixtures") / "hive-publication-profile.v1.schema.json"
+    monkeypatch.setattr(validate_module, "_HIVE_PROFILE_SCHEMA", json.loads(legacy_schema.read_text(encoding="utf-8")))
+    # Bare keys predate the retirement, so the legacy dialect has none retired.
+    monkeypatch.setattr(validate_module, "_RETIRED_BARE_HIVE_KEYS", frozenset())
+    fixture_path = Path(__file__).with_name("fixtures") / "hive-publication-conformance.v2.json"
+    fixture_bytes = fixture_path.read_bytes()
+    assert hashlib.sha256(fixture_bytes).hexdigest() == HIVE_PUBLICATION_CONFORMANCE_V2_SHA256
+    fixture = json.loads(fixture_bytes)
+    assert fixture["schema_version"] == "hive-publication-conformance/v2"
+
+    _assert_hive_profile_cases(tmp_path, fixture)
+
+
+def test_hive_profile_v3_conformance_cases(tmp_path):
+    fixture_path = Path(__file__).with_name("fixtures") / "hive-publication-conformance.v3.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["schema_version"] == "hive-publication-conformance/v3"
+    _assert_hive_profile_cases(tmp_path, fixture)
 
 
 def test_missing_frontmatter_is_error(tmp_path):
