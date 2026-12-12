@@ -58,7 +58,7 @@ class Repository:
     ownership: str
     upstream: str | None
     visibility: str
-    frozen_sha: str
+    frozen_sha: str | None
     treatment: str
 
 
@@ -148,16 +148,23 @@ def _parse_repository(raw: Any) -> Repository:
         if not isinstance(upstream_raw, dict):
             raise _invalid(f"{repo}.upstream must be an object or null")
         upstream = check_repo_name(upstream_raw.get("repo"), f"{repo}.upstream.repo")
-    if ownership == "upstream-owned" and upstream is None:
-        raise _invalid(f"{repo}: upstream-owned rows need upstream identity")
     treatment = raw.get("treatment")
     if treatment not in TREATMENTS:
         raise _invalid(f"{repo}.treatment must be one of {sorted(TREATMENTS)}")
+    # A historical row governs nothing: its source may be unreachable (blocked or removed), so it
+    # carries neither an upstream identity nor a frozen revision.
+    historical = treatment == "historical"
+    if ownership == "upstream-owned" and upstream is None and not historical:
+        raise _invalid(f"{repo}: upstream-owned rows need upstream identity")
     frozen = raw.get("frozen_sha")
-    if not isinstance(frozen, str) or not _HEX40_RE.match(frozen):
+    if historical and frozen is None:
+        frozen = None
+    elif not isinstance(frozen, str) or not _HEX40_RE.match(frozen):
         raise _invalid(f"{repo}.frozen_sha must be a full lowercase 40-hex SHA")
     visibility = raw.get("visibility")
-    if not isinstance(visibility, str) or not visibility:
+    if historical and visibility is None:
+        visibility = "unknown"
+    elif not isinstance(visibility, str) or not visibility:
         raise _invalid(f"{repo}.visibility must be a non-empty string")
     return Repository(repo, aliases, ownership, upstream, visibility, frozen, treatment)
 
