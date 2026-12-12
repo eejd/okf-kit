@@ -76,7 +76,7 @@ def index_response(store: GovernanceStore, *, history: bool = False) -> tuple[in
             "<tr>"
             f"<td>{name}</td><td>{_e(repo.ownership)}</td><td>{upstream}</td>"
             f"<td>{_e(repo.visibility)}</td><td>{_e(repo.treatment)}</td>"
-            f"<td><code>{_e(repo.frozen_sha[:12])}</code></td>"
+            f"<td><code>{_e(repo.frozen_sha[:12]) if repo.frozen_sha else '-'}</code></td>"
             "</tr>"
         )
     body = (

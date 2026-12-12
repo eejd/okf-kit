@@ -402,3 +402,18 @@ def test_symlinked_upstream_resource_is_rejected(portfolio):
     with pytest.raises(gov.GovernanceError) as exc:
         tool_read_governing_source(reg, FORK, "okf://hive/concepts/upstream-link.md")
     assert exc.value.code == "source-missing"
+
+
+def test_historical_rows_need_no_upstream_or_frozen_sha():
+    blocked = _repo("eejd/blocked", ownership="upstream-owned", treatment="historical")
+    blocked["frozen_sha"] = None
+    blocked["visibility"] = None
+    assert gov._parse_repository(blocked).visibility == "unknown"
+
+    live = _repo("eejd/live", ownership="upstream-owned", treatment="upstream-reference")
+    with pytest.raises(gov.GovernanceError, match="upstream identity"):
+        gov._parse_repository(live)
+    owned = _repo("eejd/owned")
+    owned["frozen_sha"] = None
+    with pytest.raises(gov.GovernanceError, match="frozen_sha"):
+        gov._parse_repository(owned)
