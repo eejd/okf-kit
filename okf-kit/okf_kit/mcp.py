@@ -40,7 +40,7 @@ import json
 import logging
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -724,6 +724,18 @@ def tool_graph_links(
         )
 
 
+def _parse_bundle_profiles(parser: Any, specs: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for spec in specs:
+        name, sep, profile = spec.partition("=")
+        if not sep or not name or not profile:
+            parser.error(f"--bundle-publication-profile expects BUNDLE=PROFILE, got {spec!r}")
+        if name in out:
+            parser.error(f"duplicate --bundle-publication-profile for {name!r}")
+        out[name] = profile
+    return out
+
+
 def tool_validate(
     reg: BundleRegistry, bundle: BundleName, publication_profile: str | None = None
 ) -> dict[str, Any]:
@@ -1055,6 +1067,7 @@ def make_server(
     expected_write_branch: str | None = None,
     upstream_ref: str = "origin/main",
     publication_profile: str | None = None,
+    bundle_publication_profiles: Mapping[str, str] | None = None,
     git_commit: bool | None = None,
     sync_branch: str | None = None,
     sync_revalidate: float = DEFAULT_REVALIDATE_SECONDS,
@@ -1101,6 +1114,10 @@ def make_server(
         raise ValueError("lane must be stable or preview")
     if publication_profile not in {None, "hive"}:
         raise ValueError("publication_profile must be hive when configured")
+    bundle_profiles = dict(bundle_publication_profiles or {})
+    for profile in bundle_profiles.values():
+        if profile != "hive":
+            raise ValueError("bundle publication profile must be hive")
     if git_commit:
         write_mode = "draft"
         if lane == "stable":
@@ -1120,6 +1137,16 @@ def make_server(
             f"main and upstream stable branch {stable_branch!r}"
         )
     reg = BundleRegistry(bundles, governance_registry=governance_registry)
+    unknown_profile_bundles = sorted(set(bundle_profiles) - set(reg.names()))
+    if unknown_profile_bundles:
+        raise ValueError(
+            "bundle publication profile names unknown bundle(s): "
+            + ", ".join(unknown_profile_bundles)
+        )
+
+    def effective_profile(bundle: str) -> str | None:
+        return bundle_profiles.get(bundle, publication_profile)
+
     if governance_registry is not None:
         # Eager validation: a configured but missing or invalid registry fails startup.
         reg.governance_store().model()
@@ -1326,7 +1353,7 @@ def make_server(
     )
     def _validate(bundle: BundleName) -> dict[str, Any]:
         _revalidate(bundle)
-        return tool_validate(reg, bundle, publication_profile)
+        return tool_validate(reg, bundle, effective_profile(bundle))
 
     def _create_concept(
         bundle: BundleName,
@@ -1354,7 +1381,7 @@ def make_server(
             extra,
             git=write_git,
             expected_branch=expected_write_branch,
-            publication_profile=publication_profile,
+            publication_profile=effective_profile(bundle),
         )
 
     def _init_bundle(bundle: BundleName, okf_version: OkfVersion = "0.3") -> dict[str, Any]:
@@ -1745,6 +1772,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional governed-publication validation profile.",
     )
     parser.add_argument(
+        "--bundle-publication-profile",
+        action="append",
+        default=[],
+        metavar="BUNDLE=PROFILE",
+        help="Per-bundle governed-publication profile (repeatable; PROFILE is hive).",
+    )
+    parser.add_argument(
         "--git-commit",
         action="store_true",
         help=(
@@ -1810,6 +1844,7 @@ def main(argv: list[str] | None = None) -> int:
         expected_write_branch=args.expected_write_branch,
         upstream_ref=args.upstream_ref,
         publication_profile=args.publication_profile,
+        bundle_publication_profiles=_parse_bundle_profiles(parser, args.bundle_publication_profile),
         git_commit=True if args.git_commit else None,
         sync_branch=args.sync_branch,
         sync_revalidate=args.sync_revalidate,
