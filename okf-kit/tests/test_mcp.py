@@ -164,11 +164,12 @@ def test_make_server_stable_omits_mutating_tools(tmp_path: Path):
         assert tool.description and len(tool.description) > 30  # agent-triggerable
 
 
-def test_lane_suffix_stable_names_lane_and_points_to_review_endpoint():
+def test_lane_suffix_stable_names_lane_and_points_to_pr_workflow():
     suffix = _lane_suffix("stable", "disabled", None)
     assert "stable lane" in suffix
     assert "read-only" in suffix
-    assert "review-lane" in suffix
+    assert "normal PR workflow" in suffix
+    assert "review-lane" not in suffix
 
 
 def test_lane_suffix_draft_write_tool_names_lane_and_destination_branch():
@@ -653,3 +654,22 @@ def test_main_rejects_duplicate_bundle_profile(tmp_path: Path):
             "--bundle-publication-profile", "x=hive",
             "--bundle-publication-profile", "x=hive",
         ])
+
+
+def test_allowed_hosts_enable_dns_rebinding_protection(tmp_path: Path):
+    root = _bundle(tmp_path)
+    server = make_server(
+        {"kb": root},
+        allowed_hosts=["okf-hive-dev.hive.sibeling.net", "127.0.0.1:4020"],
+        allowed_origins=["https://okf-hive-dev.hive.sibeling.net"],
+    )
+    sec = server.settings.transport_security
+    assert sec.enable_dns_rebinding_protection is True
+    assert "127.0.0.1:4020" in sec.allowed_hosts
+    assert sec.allowed_origins == ["https://okf-hive-dev.hive.sibeling.net"]
+
+
+def test_default_transport_security_untouched(tmp_path: Path):
+    server = make_server({"kb": _bundle(tmp_path)})
+    sec = server.settings.transport_security
+    assert not (sec and "okf-hive-dev.hive.sibeling.net" in sec.allowed_hosts)

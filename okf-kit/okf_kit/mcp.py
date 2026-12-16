@@ -164,8 +164,8 @@ def _lane_suffix(
             "writes — check sync_status for a writable review-lane instance.]"
         )
     return (
-        f" [{lane} lane: read-only, reviewed content. To propose a change, "
-        "use this bundle's review-lane MCP endpoint instead of writing here.]"
+        f" [{lane} lane: read-only published content; inspect each concept's governance "
+        "and trust metadata. Propose changes through the repository's normal PR workflow.]"
     )
 
 
@@ -1074,6 +1074,8 @@ def make_server(
     refresh_route: bool = True,
     clock: Callable[[], datetime] = utc_now,
     governance_registry: Path | None = None,
+    allowed_hosts: list[str] | None = None,
+    allowed_origins: list[str] | None = None,
 ) -> FastMCP:
     """Build a FastMCP server with tools + per-concept ``okf://`` resources.
 
@@ -1206,7 +1208,22 @@ def make_server(
                 preserve_ref_globs=preserve_ref_globs,
             )
 
-    server = FastMCP("okf", host=host, port=port, streamable_http_path="/mcp")
+    security = None
+    if allowed_hosts is not None or allowed_origins is not None:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=list(allowed_hosts or []),
+            allowed_origins=list(allowed_origins or []),
+        )
+    server = FastMCP(
+        "okf",
+        host=host,
+        port=port,
+        streamable_http_path="/mcp",
+        **({"transport_security": security} if security is not None else {}),
+    )
     lane_suffix = _lane_suffix(lane, write_mode, expected_write_branch)
     # Separate suffix for the two tools that actually perform the write
     # (only ever registered below when write_mode == "draft", so this is
@@ -1779,6 +1796,20 @@ def main(argv: list[str] | None = None) -> int:
         help="Per-bundle governed-publication profile (repeatable; PROFILE is hive).",
     )
     parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="HOST[:PORT]",
+        help="Allowed Host header value (repeatable); enables DNS-rebinding protection.",
+    )
+    parser.add_argument(
+        "--allowed-origin",
+        action="append",
+        default=[],
+        metavar="ORIGIN",
+        help="Allowed Origin header value (repeatable); enables DNS-rebinding protection.",
+    )
+    parser.add_argument(
         "--git-commit",
         action="store_true",
         help=(
@@ -1850,6 +1881,8 @@ def main(argv: list[str] | None = None) -> int:
         sync_revalidate=args.sync_revalidate,
         refresh_route=args.refresh_route,
         governance_registry=args.governance_registry,
+        allowed_hosts=args.allowed_host or None,
+        allowed_origins=args.allowed_origin or None,
     )
     server.run(transport=transport)  # type: ignore[arg-type]
     return 0
