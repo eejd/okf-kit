@@ -12,7 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "okf-kit" }]
 dependencies = [
     "pyyaml>=6.0",
-    "mcp>=1.9.0,<2",  # FastMCP v1 API; v2 renamed and changed this surface
+    "mcp>=2.3,<3",
     "pydantic>=2.0",
 ]
 
