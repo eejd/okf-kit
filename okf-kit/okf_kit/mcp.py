@@ -1,4 +1,4 @@
-"""The ``okf-mcp`` server (FastMCP, transport-agnostic).
+"""The ``okf-mcp`` server (MCPServer, transport-agnostic).
 
 Exposes OKF bundles to MCP clients with stable read tools, preview-only draft
 write tools, and one ``okf://<bundle>/concepts/<cid>.md`` resource per concept.
@@ -16,8 +16,8 @@ Transports (selectable at runtime via ``--transport``):
   streamable-http — HTTP+SSE, binds loopback (127.0.0.1) by default.
   sse             — legacy SSE-only HTTP mode.
 
-When running HTTP transport, host and port are set on ``make_server()``
-(passed to the :class:`FastMCP` constructor) so DNS-rebinding protection is
+When running HTTP transport, host and port are passed to ``run()`` via ``http_run_kwargs()``
+(passed to the :class:`MCPServer` constructor) so DNS-rebinding protection is
 activated automatically for loopback binds.
 
 Tool descriptions are the agent trigger surface (design §11); the
@@ -46,7 +46,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.types import Resource as MCPResource
 from mcp.types import ToolAnnotations
@@ -1057,11 +1058,32 @@ def tool_list_bundles(reg: BundleRegistry) -> list[dict[str, Any]]:
         _log_tool_call("list_bundles", started_at, ok, n_bundles=len(names))
 
 
+def http_run_kwargs(
+    host: str = "127.0.0.1",
+    port: int = 4020,
+    allowed_hosts: list[str] | None = None,
+    allowed_origins: list[str] | None = None,
+) -> dict[str, Any]:
+    """Streamable-HTTP options for ``MCPServer.run`` (MCP 2 moved them off the constructor).
+
+    DNS-rebinding protection is enabled only when an allowlist is supplied;
+    otherwise the SDK defaults apply.
+    """
+    kwargs: dict[str, Any] = {"host": host, "port": port, "streamable_http_path": "/mcp"}
+    if allowed_hosts is not None or allowed_origins is not None:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        kwargs["transport_security"] = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=list(allowed_hosts or []),
+            allowed_origins=list(allowed_origins or []),
+        )
+    return kwargs
+
+
 def make_server(
     bundles: dict[str, Any] | list[tuple[str, Any]],
     *,
-    host: str = "127.0.0.1",
-    port: int = 4020,
     write_mode: str = "disabled",
     lane: str = "stable",
     expected_write_branch: str | None = None,
@@ -1074,17 +1096,15 @@ def make_server(
     refresh_route: bool = True,
     clock: Callable[[], datetime] = utc_now,
     governance_registry: Path | None = None,
-    allowed_hosts: list[str] | None = None,
-    allowed_origins: list[str] | None = None,
-) -> FastMCP:
-    """Build a FastMCP server with tools + per-concept ``okf://`` resources.
+) -> MCPServer:
+    """Build a MCPServer server with tools + per-concept ``okf://`` resources.
 
     Args:
         bundles: Mapping of bundle name to bundle root path, or an ordered
             list of ``(name, path)`` pairs (the list form is required to
             detect a duplicate name — see :class:`BundleRegistry`).
         host: Bind address for HTTP/SSE transports (default loopback ``127.0.0.1``).
-              Passed to :class:`FastMCP`; DNS-rebinding protection is enabled
+              Passed to :class:`MCPServer`; DNS-rebinding protection is enabled
               automatically for loopback addresses.
         port: TCP port for HTTP/SSE transports (default ``4020``, the hive OKF port band).
               Ignored in stdio mode but always forwarded to the constructor so a single
@@ -1208,22 +1228,7 @@ def make_server(
                 preserve_ref_globs=preserve_ref_globs,
             )
 
-    security = None
-    if allowed_hosts is not None or allowed_origins is not None:
-        from mcp.server.transport_security import TransportSecuritySettings
-
-        security = TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=list(allowed_hosts or []),
-            allowed_origins=list(allowed_origins or []),
-        )
-    server = FastMCP(
-        "okf",
-        host=host,
-        port=port,
-        streamable_http_path="/mcp",
-        **({"transport_security": security} if security is not None else {}),
-    )
+    server = MCPServer("okf")
     lane_suffix = _lane_suffix(lane, write_mode, expected_write_branch)
     # Separate suffix for the two tools that actually perform the write
     # (only ever registered below when write_mode == "draft", so this is
@@ -1239,7 +1244,7 @@ def make_server(
         name="search",
         title="Search concepts",
         description=_SEARCH_DESC + lane_suffix,
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     )
     def _search(
         bundle: BundleName,
@@ -1271,7 +1276,7 @@ def make_server(
         name="read_concept",
         title="Read concept",
         description=_READ_DESC + lane_suffix,
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     )
     def _read_concept(
         bundle: BundleName,
@@ -1297,7 +1302,7 @@ def make_server(
         name="graph_links",
         title="Traverse graph links",
         description=_GRAPH_DESC + lane_suffix,
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     )
     def _graph_links(
         bundle: BundleName,
@@ -1326,7 +1331,7 @@ def make_server(
             name="governing_set",
             title="Governing set for a repository",
             description=_GOVERNING_SET_DESC + lane_suffix,
-            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+            annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         )
         def _governing_set(
             repository: str,
@@ -1355,7 +1360,7 @@ def make_server(
             name="read_governing_source",
             title="Read pinned upstream source",
             description=_READ_GOVERNING_SOURCE_DESC + lane_suffix,
-            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+            annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         )
         def _read_governing_source(repository: str, concept_id: ConceptId) -> dict[str, Any]:
             for _b in reg.names():
@@ -1366,7 +1371,7 @@ def make_server(
         name="validate",
         title="Validate bundle",
         description=_VALIDATE_DESC + lane_suffix,
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     )
     def _validate(bundle: BundleName) -> dict[str, Any]:
         _revalidate(bundle)
@@ -1416,10 +1421,10 @@ def make_server(
             title="Create concept",
             description=_CREATE_DESC + write_lane_suffix,
             annotations=ToolAnnotations(
-                readOnlyHint=False,
-                destructiveHint=False,
-                idempotentHint=False,
-                openWorldHint=False,
+                read_only_hint=False,
+                destructive_hint=False,
+                idempotent_hint=False,
+                open_world_hint=False,
             ),
         )(_create_concept)
         server.tool(
@@ -1427,10 +1432,10 @@ def make_server(
             title="Initialize bundle",
             description=_INIT_DESC + write_lane_suffix,
             annotations=ToolAnnotations(
-                readOnlyHint=False,
-                destructiveHint=True,
-                idempotentHint=True,
-                openWorldHint=False,
+                read_only_hint=False,
+                destructive_hint=True,
+                idempotent_hint=True,
+                open_world_hint=False,
             ),
         )(_init_bundle)
 
@@ -1438,7 +1443,7 @@ def make_server(
         name="list_bundles",
         title="List registered bundles",
         description=_LIST_BUNDLES_DESC + lane_suffix,
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     )
     def _list_bundles() -> list[dict[str, Any]]:
         for _b in reg.names():
@@ -1449,7 +1454,7 @@ def make_server(
         name="sync_status",
         title="Bundle git provenance",
         description=_SYNC_STATUS_DESC + lane_suffix,
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     )
     def _sync_status(bundle: BundleName) -> dict[str, Any]:
         _revalidate(bundle)
@@ -1491,7 +1496,7 @@ class _SyncConfig:
     preserve_ref_globs: tuple[str, ...]
 
 
-def _register_governance_routes(server: FastMCP, reg: BundleRegistry) -> None:
+def _register_governance_routes(server: MCPServer, reg: BundleRegistry) -> None:
     """Serve the read-only governing-set views on the MCP HTTP process."""
     from starlette.concurrency import run_in_threadpool
     from starlette.requests import Request
@@ -1525,7 +1530,7 @@ def _register_governance_routes(server: FastMCP, reg: BundleRegistry) -> None:
 
 
 def _register_refresh_route(
-    server: FastMCP,
+    server: MCPServer,
     reg: BundleRegistry,
     git: GitBackend,
     coordinator: SyncCoordinator,
@@ -1537,7 +1542,7 @@ def _register_refresh_route(
     after a committed ref update, rather than every server waiting out its
     own ``--sync-revalidate`` interval. A no-op (200, ``{"synced": []}``)
     for any bundle with no discoverable git remote. Ignored under stdio
-    transport (custom_route only applies to HTTP transports; FastMCP simply
+    transport (custom_route only applies to HTTP transports; MCPServer simply
     never mounts it there).
 
     Runs the actual git work on a worker thread (``anyio.to_thread``) so a
@@ -1572,11 +1577,11 @@ def _register_refresh_route(
 _log = logging.getLogger(__name__)
 
 
-def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
+def _register_resources(server: MCPServer, reg: BundleRegistry) -> None:
     """Wire ``resources/list`` and ``resources/read`` to re-scan the disk live.
 
     Overrides the two lowlevel MCP handlers directly (the same mechanism
-    ``FastMCP._setup_handlers`` itself uses — see
+    ``MCPServer._setup_handlers`` itself uses — see
     ``mcp.server.lowlevel.server.Server.list_resources``/``read_resource``)
     rather than the static per-file registration this replaced: a static
     registration is fixed at server construction, so a concept created,
@@ -1586,7 +1591,7 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
     registered reader re-read its file from disk on every call); this only
     extends "live" to which URIs exist at all.
 
-    Couples to ``FastMCP._mcp_server``, a private attribute, because the
+    Couples to ``MCPServer._mcp_server``, a private attribute, because the
     public API has no supported way to replace ``resources/list``/
     ``resources/read`` after construction. Guarded by the ``mcp>=1.9.0,<2``
     dependency floor in pyproject.toml (a v2 is explicitly out of range);
@@ -1595,16 +1600,6 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
     breakage of that coupling into a loud startup failure instead of a
     server that silently serves an empty or stale resource list.
     """
-    assert (
-        hasattr(server, "_mcp_server")
-        and hasattr(server._mcp_server, "list_resources")
-        and hasattr(server._mcp_server, "read_resource")
-    ), (
-        "FastMCP's private _mcp_server surface changed shape — "
-        "_register_resources' live resources/list and resources/read "
-        "override needs updating for this mcp SDK version"
-    )
-
     async def _list() -> list[MCPResource]:
         resources: list[MCPResource] = []
         now = utc_now()
@@ -1628,25 +1623,25 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
                         uri=f"okf://{name}/concepts/{cid}.md",  # type: ignore[arg-type]
                         name=title_value if isinstance(title_value, str) else cid,
                         description=desc_value if isinstance(desc_value, str) else None,
-                        mimeType="text/markdown",
+                        mime_type="text/markdown",
                     )
                 )
         return resources
 
-    async def _read(uri: Any) -> list[ReadResourceContents]:
+    async def _read(uri: Any, context: Any = None) -> list[ReadResourceContents]:
         text = str(uri)
         prefix, _, rest = text.partition("://")
         bundle, _, tail = rest.partition("/concepts/")
         if prefix != "okf" or not bundle or not tail.endswith(".md"):
-            raise ValueError(f"not an okf concept resource: {text!r}")
+            raise ResourceNotFoundError(f"not an okf concept resource: {text!r}")
         cid = tail[: -len(".md")]
         try:
             root = reg.get(bundle)
         except KeyError as exc:
-            raise ValueError(str(exc)) from exc
+            raise ResourceNotFoundError(str(exc)) from exc
         path = resolve_cid_path(root, cid)
         if path is None:
-            raise ValueError(f"unknown concept resource: {text!r}")
+            raise ResourceNotFoundError(f"unknown concept resource: {text!r}")
         concept = parse_concept(path, root)
         if context_mod.concept_facets(concept, utc_now()).is_current:
             text = path.read_text(encoding="utf-8")
@@ -1659,15 +1654,8 @@ def _register_resources(server: FastMCP, reg: BundleRegistry) -> None:
             )
         ]
 
-    # Override the lowlevel Server's request handlers directly — the same
-    # decorator FastMCP._setup_handlers used to wire its OWN (static)
-    # list_resources/read_resource; see that method for the pattern this
-    # mirrors. Also rebind the FastMCP-level convenience methods
-    # (server.list_resources()/server.read_resource(), used by callers that
-    # talk to the Python object directly rather than over the wire) to the
-    # same live functions, so both entry points agree.
-    server._mcp_server.list_resources()(_list)
-    server._mcp_server.read_resource()(_read)
+    # MCPServer's resources/list and resources/read handlers call these two
+    # public methods, so rebinding them makes both wire and in-process paths live.
     server.list_resources = _list  # type: ignore[method-assign]
     server.read_resource = _read  # type: ignore[method-assign]
 
@@ -1868,8 +1856,6 @@ def main(argv: list[str] | None = None) -> int:
         )
     server = make_server(
         bundles,
-        host=args.host,
-        port=args.port,
         write_mode=args.write_mode,
         lane=args.lane,
         expected_write_branch=args.expected_write_branch,
@@ -1881,10 +1867,16 @@ def main(argv: list[str] | None = None) -> int:
         sync_revalidate=args.sync_revalidate,
         refresh_route=args.refresh_route,
         governance_registry=args.governance_registry,
-        allowed_hosts=args.allowed_host or None,
-        allowed_origins=args.allowed_origin or None,
     )
-    server.run(transport=transport)  # type: ignore[arg-type]
+    if transport == "streamable-http":
+        server.run(
+            transport="streamable-http",
+            **http_run_kwargs(
+                args.host, args.port, args.allowed_host or None, args.allowed_origin or None
+            ),
+        )
+    else:
+        server.run(transport=transport)  # type: ignore[arg-type]
     return 0
 
 

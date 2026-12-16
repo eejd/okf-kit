@@ -14,6 +14,7 @@ from okf_kit.mcp import (
     _canonical_upstream_ref,
     _lane_suffix,
     _parse_bundle_arg,
+    http_run_kwargs,
     make_server,
     tool_create_concept,
     tool_graph_links,
@@ -280,27 +281,27 @@ def test_make_server_publishes_argument_metadata_and_annotations(tmp_path: Path)
     )
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
 
-    search_schema = tools["search"].inputSchema
+    search_schema = tools["search"].input_schema
     assert search_schema["properties"]["query"]["description"].startswith("Search terms")
     assert search_schema["properties"]["limit"]["minimum"] == 1
     assert search_schema["properties"]["limit"]["maximum"] == 100
-    assert tools["search"].annotations.readOnlyHint is True
-    assert tools["search"].annotations.openWorldHint is False
+    assert tools["search"].annotations.read_only_hint is True
+    assert tools["search"].annotations.open_world_hint is False
 
-    read_schema = tools["read_concept"].inputSchema
+    read_schema = tools["read_concept"].input_schema
     assert read_schema["properties"]["concept_id"]["pattern"]
     assert read_schema["properties"]["depth"]["maximum"] == 5
-    assert tools["read_concept"].annotations.readOnlyHint is True
+    assert tools["read_concept"].annotations.read_only_hint is True
 
-    create_schema = tools["create_concept"].inputSchema
+    create_schema = tools["create_concept"].input_schema
     assert "Substantive Markdown body" in create_schema["properties"]["body"]["description"]
     assert "cid" in create_schema["required"]
-    assert tools["create_concept"].annotations.readOnlyHint is False
-    assert tools["create_concept"].annotations.destructiveHint is False
+    assert tools["create_concept"].annotations.read_only_hint is False
+    assert tools["create_concept"].annotations.destructive_hint is False
 
     init_tool = tools["init_bundle"]
-    assert init_tool.annotations.destructiveHint is True
-    assert init_tool.annotations.idempotentHint is True
+    assert init_tool.annotations.destructive_hint is True
+    assert init_tool.annotations.idempotent_hint is True
 
 
 def test_make_server_draft_requires_preview_lane(tmp_path: Path):
@@ -482,26 +483,14 @@ def test_tool_init_bundle(tmp_path: Path):
 # --- HTTP transport wiring (WS1: hive fork addition) -------------------------
 
 
-def test_make_server_accepts_host_and_port_kwargs(tmp_path: Path):
-    """make_server() host/port kwargs propagate to the FastMCP Settings."""
-    server = make_server({"kb": _bundle(tmp_path)}, host="127.0.0.1", port=4020)
-    assert server.settings.host == "127.0.0.1"
-    assert server.settings.port == 4020
+def test_http_run_kwargs_carry_host_port_and_path():
+    kw = http_run_kwargs("127.0.0.1", 4020)
+    assert (kw["host"], kw["port"], kw["streamable_http_path"]) == ("127.0.0.1", 4020, "/mcp")
 
 
-def test_make_server_default_host_is_loopback(tmp_path: Path):
-    """Default host must be loopback — never 0.0.0.0 (security gate)."""
-    server = make_server({"kb": _bundle(tmp_path)})
-    assert server.settings.host == "127.0.0.1", (
-        f"Default host {server.settings.host!r} is not loopback — "
-        "this would expose the KB off-host without Traefik."
-    )
-
-
-def test_make_server_streamable_http_path_is_mcp(tmp_path: Path):
-    """Streamable-HTTP path must be /mcp to match *.mcp.home.zt/mcp convention."""
-    server = make_server({"kb": _bundle(tmp_path)})
-    assert server.settings.streamable_http_path == "/mcp"
+def test_http_run_kwargs_default_host_is_loopback():
+    """Default host must be loopback, never 0.0.0.0 (security gate)."""
+    assert http_run_kwargs()["host"] == "127.0.0.1"
 
 
 def test_main_transport_flag_defaults_to_stdio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -511,7 +500,7 @@ def test_main_transport_flag_defaults_to_stdio(tmp_path: Path, monkeypatch: pyte
     calls: list[str] = []
 
     class _FakeServer:
-        def run(self, transport: str = "stdio") -> None:
+        def run(self, transport: str = "stdio", **_kw: object) -> None:
             calls.append(transport)
 
     monkeypatch.setattr(mcp_mod, "make_server", lambda bundles, **kw: _FakeServer())
@@ -528,7 +517,7 @@ def test_main_transport_http_alias_maps_to_streamable_http(
     calls: list[str] = []
 
     class _FakeServer:
-        def run(self, transport: str = "stdio") -> None:
+        def run(self, transport: str = "stdio", **_kw: object) -> None:
             calls.append(transport)
 
     monkeypatch.setattr(mcp_mod, "make_server", lambda bundles, **kw: _FakeServer())
@@ -542,7 +531,7 @@ def test_main_passes_authority_lane_configuration(tmp_path: Path, monkeypatch: p
     seen: dict[str, object] = {}
 
     class _FakeServer:
-        def run(self, transport: str = "stdio") -> None:
+        def run(self, transport: str = "stdio", **_kw: object) -> None:
             pass
 
     def _spy(bundles: object, **kwargs: object) -> _FakeServer:
@@ -570,11 +559,11 @@ def test_main_transport_streamable_http_direct(tmp_path: Path, monkeypatch: pyte
     kwargs_seen: list[dict] = []
 
     class _FakeServer:
-        def run(self, transport: str = "stdio") -> None:
+        def run(self, transport: str = "stdio", **kw: object) -> None:
             calls.append(transport)
+            kwargs_seen.append(dict(kw))
 
     def _fake_make_server(bundles: dict, **kw: object) -> _FakeServer:
-        kwargs_seen.append(dict(kw))
         return _FakeServer()
 
     monkeypatch.setattr(mcp_mod, "make_server", _fake_make_server)
@@ -600,7 +589,7 @@ def test_main_name_equals_path_registers_under_explicit_name(
     registries_seen: list[mcp_mod.BundleRegistry] = []
 
     class _FakeServer:
-        def run(self, transport: str = "stdio") -> None:
+        def run(self, transport: str = "stdio", **_kw: object) -> None:
             pass
 
     def _spy_make_server(bundles: object, **kw: object) -> object:
@@ -622,7 +611,7 @@ def _two_bundles(tmp_path: Path) -> dict[str, Path]:
 
 def _validate_via_server(server, bundle: str) -> dict:
     result = asyncio.run(server.call_tool("validate", {"bundle": bundle}))
-    structured = result[1] if isinstance(result, tuple) else result
+    structured = result.structured_content
     return structured.get("result", structured) if isinstance(structured, dict) else structured
 
 
@@ -656,20 +645,16 @@ def test_main_rejects_duplicate_bundle_profile(tmp_path: Path):
         ])
 
 
-def test_allowed_hosts_enable_dns_rebinding_protection(tmp_path: Path):
-    root = _bundle(tmp_path)
-    server = make_server(
-        {"kb": root},
+def test_allowed_hosts_enable_dns_rebinding_protection():
+    kw = http_run_kwargs(
         allowed_hosts=["okf-hive-dev.hive.sibeling.net", "127.0.0.1:4020"],
         allowed_origins=["https://okf-hive-dev.hive.sibeling.net"],
     )
-    sec = server.settings.transport_security
+    sec = kw["transport_security"]
     assert sec.enable_dns_rebinding_protection is True
     assert "127.0.0.1:4020" in sec.allowed_hosts
     assert sec.allowed_origins == ["https://okf-hive-dev.hive.sibeling.net"]
 
 
-def test_default_transport_security_untouched(tmp_path: Path):
-    server = make_server({"kb": _bundle(tmp_path)})
-    sec = server.settings.transport_security
-    assert not (sec and "okf-hive-dev.hive.sibeling.net" in sec.allowed_hosts)
+def test_default_transport_security_untouched():
+    assert "transport_security" not in http_run_kwargs()

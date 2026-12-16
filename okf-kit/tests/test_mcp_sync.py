@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from okf_kit.mcp import make_server, tool_sync_status
 from starlette.testclient import TestClient
 
@@ -118,8 +119,7 @@ def test_sync_status_reports_convergence_fields(tmp_path: Path):
     hub, clone = _hub_and_clone(tmp_path)
     _advance_hub(hub, tmp_path, "b.md", tag="ff")
     server = make_server({"kb": clone}, sync_branch="main", refresh_route=False)
-    # FastMCP.call_tool on a dict-returning tool: (content_blocks, structured_result).
-    _content, data = asyncio.run(server.call_tool("sync_status", {"bundle": "kb"}))
+    data = asyncio.run(server.call_tool("sync_status", {"bundle": "kb"})).structured_content
     assert isinstance(data, dict)
     assert data["sync_action"] == "fast-forward"
     assert data["hub_sha"] == _run(clone, "rev-parse", "HEAD")
@@ -209,5 +209,5 @@ def test_read_resource_reads_live_content(tmp_path: Path):
 def test_read_resource_unknown_concept_raises(tmp_path: Path):
     _, clone = _hub_and_clone(tmp_path)
     server = make_server({"kb": clone}, sync_branch="main", refresh_route=False)
-    with pytest.raises(ValueError):
+    with pytest.raises(ResourceNotFoundError):
         asyncio.run(server.read_resource("okf://kb/concepts/does-not-exist.md"))
