@@ -164,11 +164,12 @@ def test_make_server_stable_omits_mutating_tools(tmp_path: Path):
         assert tool.description and len(tool.description) > 30  # agent-triggerable
 
 
-def test_lane_suffix_stable_names_lane_and_points_to_review_endpoint():
+def test_lane_suffix_stable_names_lane_and_points_to_pr_workflow():
     suffix = _lane_suffix("stable", "disabled", None)
     assert "stable lane" in suffix
     assert "read-only" in suffix
-    assert "review-lane" in suffix
+    assert "normal PR workflow" in suffix
+    assert "review-lane" not in suffix
 
 
 def test_lane_suffix_draft_write_tool_names_lane_and_destination_branch():
@@ -610,3 +611,65 @@ def test_main_name_equals_path_registers_under_explicit_name(
     mcp_mod.main([f"hive-dev={root}"])
     assert registries_seen[0].names() == ["hive-dev"]
     assert registries_seen[0].get("hive-dev") == root.resolve()
+
+
+def _two_bundles(tmp_path: Path) -> dict[str, Path]:
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    return {"hive-okf": _bundle(a), "science-okf": _bundle(b)}
+
+
+def _validate_via_server(server, bundle: str) -> dict:
+    result = asyncio.run(server.call_tool("validate", {"bundle": bundle}))
+    structured = result[1] if isinstance(result, tuple) else result
+    return structured.get("result", structured) if isinstance(structured, dict) else structured
+
+
+def test_bundle_publication_profile_applies_only_to_named_bundle(tmp_path: Path):
+    bundles = _two_bundles(tmp_path)
+    server = make_server(bundles, bundle_publication_profiles={"hive-okf": "hive"})
+    hive = _validate_via_server(server, "hive-okf")
+    generic = _validate_via_server(server, "science-okf")
+    hive_codes = json.dumps(hive)
+    assert hive_codes != json.dumps(generic)
+    assert hive["profile"] == "hive"
+    assert generic["profile"] is None
+
+
+def test_bundle_publication_profile_rejects_invalid_mappings(tmp_path: Path):
+    bundles = _two_bundles(tmp_path)
+    with pytest.raises(ValueError, match="unknown bundle"):
+        make_server(bundles, bundle_publication_profiles={"nope": "hive"})
+    with pytest.raises(ValueError, match="must be hive"):
+        make_server(bundles, bundle_publication_profiles={"hive-okf": "strict"})
+
+
+def test_main_rejects_duplicate_bundle_profile(tmp_path: Path):
+    from okf_kit import mcp as mcp_mod
+
+    with pytest.raises(SystemExit):
+        mcp_mod.main([
+            str(tmp_path),
+            "--bundle-publication-profile", "x=hive",
+            "--bundle-publication-profile", "x=hive",
+        ])
+
+
+def test_allowed_hosts_enable_dns_rebinding_protection(tmp_path: Path):
+    root = _bundle(tmp_path)
+    server = make_server(
+        {"kb": root},
+        allowed_hosts=["okf-hive-dev.hive.sibeling.net", "127.0.0.1:4020"],
+        allowed_origins=["https://okf-hive-dev.hive.sibeling.net"],
+    )
+    sec = server.settings.transport_security
+    assert sec.enable_dns_rebinding_protection is True
+    assert "127.0.0.1:4020" in sec.allowed_hosts
+    assert sec.allowed_origins == ["https://okf-hive-dev.hive.sibeling.net"]
+
+
+def test_default_transport_security_untouched(tmp_path: Path):
+    server = make_server({"kb": _bundle(tmp_path)})
+    sec = server.settings.transport_security
+    assert not (sec and "okf-hive-dev.hive.sibeling.net" in sec.allowed_hosts)
