@@ -1063,13 +1063,19 @@ def http_run_kwargs(
     port: int = 4020,
     allowed_hosts: list[str] | None = None,
     allowed_origins: list[str] | None = None,
+    stateless: bool = False,
 ) -> dict[str, Any]:
     """Streamable-HTTP options for ``MCPServer.run`` (MCP 2 moved them off the constructor).
 
     DNS-rebinding protection is enabled only when an allowlist is supplied;
     otherwise the SDK defaults apply.
+
+    ``stateless`` keeps no sessions, so a client that never reconnects survives a server
+    restart and the SDK's idle-session timeout.
     """
     kwargs: dict[str, Any] = {"host": host, "port": port, "streamable_http_path": "/mcp"}
+    if stateless:
+        kwargs["stateless_http"] = True
     if allowed_hosts is not None or allowed_origins is not None:
         from mcp.server.transport_security import TransportSecuritySettings
 
@@ -1740,6 +1746,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Port for HTTP/SSE transports (default 4020 — hive OKF port band).",
     )
     parser.add_argument(
+        "--stateless-http",
+        action="store_true",
+        help=(
+            "Keep no client sessions (streamable-http only). Clients that open one session "
+            "and never reconnect then survive idle periods and server restarts."
+        ),
+    )
+    parser.add_argument(
         "--write-mode",
         choices=["disabled", "draft"],
         default="disabled",
@@ -1872,7 +1886,11 @@ def main(argv: list[str] | None = None) -> int:
         server.run(
             transport="streamable-http",
             **http_run_kwargs(
-                args.host, args.port, args.allowed_host or None, args.allowed_origin or None
+                args.host,
+                args.port,
+                args.allowed_host or None,
+                args.allowed_origin or None,
+                stateless=args.stateless_http,
             ),
         )
     else:
