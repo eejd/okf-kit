@@ -658,3 +658,50 @@ def test_allowed_hosts_enable_dns_rebinding_protection():
 
 def test_default_transport_security_untouched():
     assert "transport_security" not in http_run_kwargs()
+
+
+def test_stateless_http_serves_a_session_id_it_never_issued(tmp_path: Path):
+    """A client keeps its old session id across a server restart; stateless mode must accept it."""
+    import socket
+    import subprocess
+    import sys
+    import time
+    import urllib.error
+    import urllib.request
+
+    from okf_kit.core.templates import init_bundle
+
+    init_bundle(tmp_path / "kb")
+
+    def call_with_unknown_session(*flags: str) -> int:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        command = [sys.executable, "-m", "okf_kit.mcp", str(tmp_path / "kb")]
+        command += ["--transport=http", f"--port={port}", "--sync-revalidate=0", *flags]
+        server = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/mcp",
+            data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                "Mcp-Session-Id": "issued-before-the-restart",
+            },
+        )
+        try:
+            for _ in range(100):
+                try:
+                    with urllib.request.urlopen(request, timeout=5) as response:
+                        return response.status
+                except urllib.error.HTTPError as error:
+                    return error.code
+                except urllib.error.URLError:
+                    time.sleep(0.1)
+            raise AssertionError("server did not start")
+        finally:
+            server.terminate()
+            server.wait(10)
+
+    assert call_with_unknown_session() == 404
+    assert call_with_unknown_session("--stateless-http") == 200
